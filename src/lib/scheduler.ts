@@ -14,6 +14,10 @@ import {
   checkAndCompletePendingMetaTransfer,
   processMetaBusinessSuiteAdsTick,
 } from './metaBusinessSuite';
+import {
+  checkAndCompletePendingToolsCheckout,
+  checkToolsScheduledDeliveries,
+} from './toolsCom';
 
 /**
  * Throttled / change-only localStorage setter:
@@ -145,6 +149,10 @@ export function startOsBackgroundScheduler(
           })
         );
       }
+
+      // 3a-iv. tools.com MoniPay checkout verification & scheduled website delivery
+      checkAndCompletePendingToolsCheckout();
+      checkToolsScheduledDeliveries(nowSim);
 
       const metaTick = processMetaBusinessSuiteAdsTick(nowSim);
       if (metaTick.newMessages.length > 0) {

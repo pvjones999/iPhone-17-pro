@@ -1,4 +1,5 @@
 import { getSimulatedTime } from './time';
+import { ToolsChatAttachment } from './toolsCom';
 import { getActiveVpnInfo } from './x';
 import { getActiveVpnTierSpec, VpnTierId } from './vpnSubscription';
 import { deleteFacebookAccountMedia } from './facebookDb';
@@ -192,6 +193,7 @@ export interface FacebookMessengerMessage {
   sender: 'user' | 'peer';
   text: string;
   mediaKeys?: string[];
+  toolAttachment?: ToolsChatAttachment;
   timestamp: number;
   timeLabel: string;
   seen: boolean;
@@ -1363,7 +1365,7 @@ export function appendMessengerMessage(
   },
   sender: 'user' | 'peer',
   text: string,
-  options?: { markUnread?: boolean; mediaKeys?: string[] }
+  options?: { markUnread?: boolean; mediaKeys?: string[]; toolAttachment?: ToolsChatAttachment }
 ): FacebookMessengerThread {
   const nowSim = getSimulatedTime();
   const timeLabel = new Date(nowSim).toLocaleTimeString([], {
@@ -1382,6 +1384,7 @@ export function appendMessengerMessage(
     sender,
     text: text.trim(),
     ...(validMediaKeys ? { mediaKeys: validMediaKeys } : {}),
+    ...(options?.toolAttachment ? { toolAttachment: options.toolAttachment } : {}),
     timestamp: nowSim,
     timeLabel,
     seen: sender === 'peer',

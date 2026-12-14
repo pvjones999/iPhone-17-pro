@@ -99,6 +99,20 @@ import {
 } from '../lib/metaBusinessSuite';
 import { INITIAL_SONGS } from '../data';
 import { getSimulatedTime } from '../lib/time';
+import {
+  TOOLS_STATE_EVENT,
+  ToolsChatAttachment,
+  ToolsPendingDispatch,
+  clearPendingToolDispatch,
+  consumeToolUsageAfterDispatch,
+  matchToolsWebsiteInText,
+  readPendingToolDispatch,
+} from '../lib/toolsCom';
+import {
+  ToolsMessengerAudioBubble,
+  ToolsVideoEditBubble,
+  ToolsWebsiteLinkPreviewBubble,
+} from './ToolsMessageBubbles';
 
 interface MetaBusinessSuiteAppProps {
   systemTime: Date;
@@ -287,6 +301,28 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editingMsgText, setEditingMsgText] = useState('');
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const [pendingToolDispatch, setPendingToolDispatchState] = useState<ToolsPendingDispatch | null>(() => {
+    const p = readPendingToolDispatch();
+    return p && (p.platform === 'Inbox' || p.platform === 'Messenger') ? p : null;
+  });
+  const [toolSelectedThreadIds, setToolSelectedThreadIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    const syncTool = () => {
+      const p = readPendingToolDispatch();
+      if (p && (p.platform === 'Inbox' || p.platform === 'Messenger')) {
+        setPendingToolDispatchState(p);
+        setToolSelectedThreadIds([]);
+        setActiveTab('inbox');
+        setSelectedThreadId(null);
+      } else {
+        setPendingToolDispatchState(null);
+      }
+    };
+    syncTool();
+    window.addEventListener(TOOLS_STATE_EVENT, syncTool);
+    return () => window.removeEventListener(TOOLS_STATE_EVENT, syncTool);
+  }, []);
 
   // Sync state from localStorage events
   const reloadSuiteData = () => {
@@ -1930,6 +1966,13 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
             const isEditing = editingMsgId === m.id;
             const showActions = activeMsgActionId === m.id;
             const hasMedia = Array.isArray(m.mediaKeys) && m.mediaKeys.length > 0;
+            const matchedSite =
+              m.text && !m.toolAttachment ? matchToolsWebsiteInText(m.text) : null;
+            const timeLabel = new Date(m.timestamp).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            });
+
             return (
               <div key={m.id} className={`flex flex-col ${isPage ? 'items-end' : 'items-start'}`}>
                 {isEditing ? (
@@ -1958,6 +2001,31 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                       </button>
                     </div>
                   </div>
+                ) : m.toolAttachment?.kind === 'audio' ? (
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setActiveMsgActionId((prev) => (prev === m.id ? null : m.id))}
+                    className="cursor-pointer"
+                  >
+                    <ToolsMessengerAudioBubble
+                      durationSec={m.toolAttachment.durationSec}
+                      statusLabel="Sent"
+                    />
+                  </div>
+                ) : m.toolAttachment?.kind === 'video_edit' ? (
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setActiveMsgActionId((prev) => (prev === m.id ? null : m.id))}
+                    className="cursor-pointer"
+                  >
+                    <ToolsVideoEditBubble
+                      pictureVaultKey={m.toolAttachment.pictureVaultKey}
+                      durationSec={m.toolAttachment.durationSec}
+                      timeLabel={timeLabel}
+                    />
+                  </div>
                 ) : (
                   <div
                     role="button"
@@ -1983,18 +2051,26 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                         <FbMultiPhotoGrid mediaKeys={m.mediaKeys!} source="chat" variant="chat" />
                       </div>
                     )}
-                    {m.text && <p className="whitespace-pre-wrap break-words">{m.text}</p>}
-                    <p
-                      className={`text-[9px] mt-1 ${hasMedia && !m.text ? 'px-1.5 pb-0.5' : ''} ${
-                        isPage ? 'text-blue-100' : 'text-slate-400'
-                      }`}
-                    >
-                      {new Date(m.timestamp).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                      {m.edited ? ' · edited' : ''}
-                    </p>
+                    {matchedSite ? (
+                      <ToolsWebsiteLinkPreviewBubble
+                        matched={matchedSite}
+                        timeLabel={timeLabel}
+                        isOwn={isPage}
+                        variant="inbox"
+                      />
+                    ) : (
+                      <>
+                        {m.text && <p className="whitespace-pre-wrap break-words">{m.text}</p>}
+                        <p
+                          className={`text-[9px] mt-1 ${hasMedia && !m.text ? 'px-1.5 pb-0.5' : ''} ${
+                            isPage ? 'text-blue-100' : 'text-slate-400'
+                          }`}
+                        >
+                          {timeLabel}
+                          {m.edited ? ' · edited' : ''}
+                        </p>
+                      </>
+                    )}
                   </div>
                 )}
 
@@ -2595,6 +2671,129 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
               </span>
             </div>
 
+            {pendingToolDispatch && (
+              <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold text-slate-900">
+                      {pendingToolDispatch.kind === 'video_edit'
+                        ? 'Send Video Edit to Inbox Contacts'
+                        : 'Send Audio to Inbox Contacts'}
+                    </p>
+                    <p className="text-[10.5px] text-slate-600">
+                      Select one or multiple threads below, then tap Send.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearPendingToolDispatch();
+                      setPendingToolDispatchState(null);
+                      setToolSelectedThreadIds([]);
+                    }}
+                    className="text-[11px] font-bold text-rose-600 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+
+                {inboxThreads.length === 0 ? (
+                  <p className="text-[11px] text-slate-500">
+                    No Inbox conversations yet. Boost a post with &ldquo;Get messages&rdquo; first so leads appear.
+                  </p>
+                ) : (
+                  <>
+                    <div className="max-h-48 overflow-y-auto divide-y divide-blue-100 bg-white rounded-xl border border-blue-100">
+                      {inboxThreads.map((t) => {
+                        const checked = toolSelectedThreadIds.includes(t.id);
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() =>
+                              setToolSelectedThreadIds((prev) =>
+                                prev.includes(t.id)
+                                  ? prev.filter((id) => id !== t.id)
+                                  : [...prev, t.id]
+                              )
+                            }
+                            className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-blue-50/50"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div
+                                className="w-8 h-8 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0"
+                                style={{ background: t.avatarBg }}
+                              >
+                                {(t.leadName[0] || 'U').toUpperCase()}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-900 truncate">{t.leadName}</p>
+                                <p className="text-[10px] text-slate-500 truncate">{t.leadCountry}</p>
+                              </div>
+                            </div>
+                            <div
+                              className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                                checked ? 'bg-[#1877F2] border-[#1877F2] text-white' : 'border-slate-300'
+                              }`}
+                            >
+                              {checked && <Check className="w-2.5 h-2.5" />}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={toolSelectedThreadIds.length === 0}
+                      onClick={() => {
+                        const toolAttachment: ToolsChatAttachment =
+                          pendingToolDispatch.kind === 'video_edit'
+                            ? {
+                                kind: 'video_edit',
+                                durationSec: pendingToolDispatch.durationSec,
+                                pictureVaultKey: pendingToolDispatch.pictureVaultKey,
+                                description: pendingToolDispatch.description,
+                              }
+                            : {
+                                kind: 'audio',
+                                platform: 'Messenger',
+                                durationSec: pendingToolDispatch.durationSec,
+                                customVoice:
+                                  pendingToolDispatch.kind === 'audio'
+                                    ? pendingToolDispatch.customVoice
+                                    : '',
+                                whatToSay:
+                                  pendingToolDispatch.kind === 'audio'
+                                    ? pendingToolDispatch.whatToSay
+                                    : '',
+                              };
+
+                        toolSelectedThreadIds.forEach((tid) => {
+                          addMetaInboxMessage(tid, 'page', '', undefined, toolAttachment);
+                        });
+                        consumeToolUsageAfterDispatch(pendingToolDispatch);
+                        const firstTid = toolSelectedThreadIds[0];
+                        setPendingToolDispatchState(null);
+                        setToolSelectedThreadIds([]);
+                        reloadSuiteData();
+                        if (firstTid) setSelectedThreadId(firstTid);
+                        onTriggerNotification?.(
+                          'Meta Business Suite',
+                          `Sent to ${toolSelectedThreadIds.length} Inbox thread(s). Script sent to Mail.`,
+                          'Meta Business'
+                        );
+                      }}
+                      className="w-full py-2.5 rounded-xl bg-[#1877F2] disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Send ({toolSelectedThreadIds.length})</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+
             {inboxThreads.length === 0 ? (
               <div className="bg-white rounded-2xl border border-slate-200/90 p-6 text-center space-y-2.5">
                 <div className="w-12 h-12 rounded-full bg-blue-50 text-[#1877F2] flex items-center justify-center mx-auto">
@@ -2653,13 +2852,17 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                         >
                           {lastMsg
                             ? `${lastMsg.sender === 'page' ? 'You: ' : ''}${
-                                lastMsg.text
-                                  ? lastMsg.mediaKeys && lastMsg.mediaKeys.length > 0
-                                    ? `📷 ${lastMsg.text}`
+                                lastMsg.toolAttachment?.kind === 'audio'
+                                  ? '🎤 Voice message'
+                                  : lastMsg.toolAttachment?.kind === 'video_edit'
+                                    ? '🎬 Video'
                                     : lastMsg.text
-                                  : lastMsg.mediaKeys && lastMsg.mediaKeys.length > 1
-                                    ? `Sent ${lastMsg.mediaKeys.length} photos`
-                                    : 'Sent a photo'
+                                      ? lastMsg.mediaKeys && lastMsg.mediaKeys.length > 0
+                                        ? `📷 ${lastMsg.text}`
+                                        : lastMsg.text
+                                      : lastMsg.mediaKeys && lastMsg.mediaKeys.length > 1
+                                        ? `Sent ${lastMsg.mediaKeys.length} photos`
+                                        : 'Sent a photo'
                               }`
                             : 'No messages'}
                         </p>

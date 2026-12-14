@@ -37,6 +37,21 @@ import { saveWAMedia, getWAMediaUrl, deleteWAMedia } from '../lib/whatsappMediaD
 import { getHeavyItem, setHeavyItem } from '../lib/db';
 import { pushSystemNotification } from '../lib/notifications';
 import { getSimulatedTime, SIMULATED_TIME_OFFSET_EVENT } from '../lib/time';
+import {
+  TOOLS_STATE_EVENT,
+  ToolsChatAttachment,
+  ToolsPendingDispatch,
+  clearPendingToolDispatch,
+  consumeToolUsageAfterDispatch,
+  matchToolsWebsiteInText,
+  readPendingToolDispatch,
+} from '../lib/toolsCom';
+import {
+  ToolsVideoEditBubble,
+  ToolsWebsiteLinkPreviewBubble,
+  ToolsWhatsAppAudioBubble,
+  ToolsWhatsAppVideoCallBubble,
+} from './ToolsMessageBubbles';
 
 interface WhatsAppAppProps {
   systemTime: Date;
@@ -102,6 +117,7 @@ export interface WAMessage {
   reaction?: string;
   replyTo?: WAReplyRef;
   isEdited?: boolean;
+  toolAttachment?: ToolsChatAttachment;
 }
 
 export interface WAProfile {
@@ -224,6 +240,15 @@ const getInitials = (name: string): string => {
 
 const getMessagePreviewText = (msg?: WAMessage): string => {
   if (!msg) return 'No messages yet';
+  if (msg.toolAttachment?.kind === 'audio') {
+    return `🎤 Voice message (${formatDuration(msg.toolAttachment.durationSec || 0)})`;
+  }
+  if (msg.toolAttachment?.kind === 'video_call') {
+    return `📹 Video call`;
+  }
+  if (msg.toolAttachment?.kind === 'video_edit') {
+    return `🎬 Video (${formatDuration(msg.toolAttachment.durationSec || 0)})`;
+  }
   if (msg.type === 'image') {
     const count = msg.mediaIds?.length || (msg.mediaId ? 1 : 0);
     const label = count > 1 ? `📷 ${count} Photos` : '📷 Photo';
@@ -668,6 +693,39 @@ const WAVoiceNoteBubble: React.FC<{
   );
 };
 
+const WAToolAudioWrapper: React.FC<{
+  durationSec: number;
+  avatarMediaId?: string;
+  darkText: boolean;
+  timeLabel: string;
+  statusSlot?: React.ReactNode;
+}> = ({ durationSec, avatarMediaId, darkText, timeLabel, statusSlot }) => {
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    if (!avatarMediaId) {
+      setAvatarUrl(null);
+      return;
+    }
+    getWAMediaUrl(avatarMediaId).then((url) => {
+      if (active) setAvatarUrl(url);
+    });
+    return () => {
+      active = false;
+    };
+  }, [avatarMediaId]);
+
+  return (
+    <ToolsWhatsAppAudioBubble
+      durationSec={durationSec}
+      avatarUrl={avatarUrl}
+      darkText={darkText}
+      timeLabel={timeLabel}
+      statusSlot={statusSlot}
+    />
+  );
+};
+
 const loadContactsForAccount = (accId: string | null): WAContact[] => {
   if (!accId) return [];
   try {
@@ -827,6 +885,26 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
     contactId: string;
     message: WAMessage;
   } | null>(null);
+  const [pendingToolDispatch, setPendingToolDispatchState] = useState<ToolsPendingDispatch | null>(() => {
+    const p = readPendingToolDispatch();
+    return p && p.platform === 'WhatsApp' ? p : null;
+  });
+  const [toolSelectedContactIds, setToolSelectedContactIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    const syncDispatch = () => {
+      const p = readPendingToolDispatch();
+      if (p && p.platform === 'WhatsApp') {
+        setPendingToolDispatchState(p);
+        setToolSelectedContactIds([]);
+      } else {
+        setPendingToolDispatchState(null);
+      }
+    };
+    window.addEventListener(TOOLS_STATE_EVENT, syncDispatch);
+    return () => window.removeEventListener(TOOLS_STATE_EVENT, syncDispatch);
+  }, []);
+
   const [lightboxState, setLightboxState] = useState<{
     urls: string[];
     index: number;
@@ -1657,6 +1735,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
         senderContactId?: string;
         senderName?: string;
         senderAvatarMediaId?: string;
+        toolAttachment?: ToolsChatAttachment;
       },
       options?: { markAsUnread?: boolean }
     ) => {
@@ -1680,6 +1759,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
         // User sent messages start as single grey tick and stay grey until Spoof opens
         status: sender === 'user' ? 'single' : 'double-blue',
         replyTo: payload.replyTo || undefined,
+        ...(payload.toolAttachment ? { toolAttachment: payload.toolAttachment } : {}),
       };
 
       setMessagesMap((prev) => ({
@@ -2780,14 +2860,21 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
                     }}
                     onTouchCancel={clearMsgLongPress}
                     onContextMenu={(e) => e.preventDefault()}
-                    style={{ backgroundColor: bubbleBg }}
-                    className={`relative max-w-[82%] px-2.5 py-1.5 shadow-xs transition-transform active:scale-[0.99] ${
-                      isOwn
-                        ? 'rounded-2xl rounded-tr-xs'
-                        : 'rounded-2xl rounded-tl-xs'
-                    } ${darkText ? 'text-zinc-900' : 'text-white'} ${
-                      msg.reaction ? 'mb-2.5' : ''
-                    }`}
+                    style={{
+                      backgroundColor:
+                        msg.toolAttachment?.kind === 'video_edit' ? 'transparent' : bubbleBg,
+                    }}
+                    className={`relative max-w-[82%] ${
+                      msg.toolAttachment?.kind === 'video_edit'
+                        ? 'p-0 shadow-none'
+                        : `px-2.5 py-1.5 shadow-xs ${
+                            isOwn
+                              ? 'rounded-2xl rounded-tr-xs'
+                              : 'rounded-2xl rounded-tl-xs'
+                          }`
+                    } transition-transform active:scale-[0.99] ${
+                      darkText ? 'text-zinc-900' : 'text-white'
+                    } ${msg.reaction ? 'mb-2.5' : ''}`}
                   >
                     {/* Group Sender Attribution */}
                     {activeContact?.isGroup && !isOwn && (() => {
@@ -2847,50 +2934,67 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
                             : 'bg-black/35 text-white border-sky-400'
                         }`}
                       />
-                    ) : (
-                      <>
-                        {msg.type === 'text' && (
-                          <p className="text-[13px] leading-[1.35] whitespace-pre-wrap break-words pr-1">
-                            {msg.text}
-                          </p>
-                        )}
-
-                        {msg.type === 'image' && (
-                          <div className="pt-0.5 pb-1">
-                            <WAPhotoBubble
-                              mediaId={msg.mediaId}
-                              mediaIds={msg.mediaIds}
-                              onOpenFull={openLightbox}
+                    ) : (() => {
+                      const matchedSite =
+                        msg.type === 'text' && !msg.toolAttachment
+                          ? matchToolsWebsiteInText(msg.text)
+                          : null;
+                      const customHandlesFooter = Boolean(msg.toolAttachment || matchedSite);
+                      return (
+                        <>
+                          {msg.toolAttachment?.kind === 'audio' && (
+                            <WAToolAudioWrapper
+                              durationSec={msg.toolAttachment.durationSec}
+                              avatarMediaId={
+                                isOwn ? profile.avatarMediaId : activeContact?.avatarMediaId
+                              }
+                              darkText={darkText}
+                              timeLabel={msg.timestamp}
+                              statusSlot={isOwn ? renderStatusTicks(msg.status, darkText) : undefined}
                             />
-                            {msg.text && (
-                              <p className="text-[13px] leading-[1.35] whitespace-pre-wrap break-words pt-1">
-                                {msg.text}
-                              </p>
-                            )}
-                          </div>
-                        )}
+                          )}
 
-                        {msg.type === 'audio' && (() => {
-                          const liveSender = msg.senderContactId
-                            ? contacts.find((c) => c.id === msg.senderContactId)
-                            : undefined;
-                          return (
-                            <div>
-                              <WAVoiceNoteBubble
+                          {msg.toolAttachment?.kind === 'video_call' && (
+                            <ToolsWhatsAppVideoCallBubble
+                              durationSec={msg.toolAttachment.durationSec}
+                              timeLabel={msg.timestamp}
+                              darkText={darkText}
+                              statusSlot={isOwn ? renderStatusTicks(msg.status, darkText) : undefined}
+                            />
+                          )}
+
+                          {msg.toolAttachment?.kind === 'video_edit' && (
+                            <ToolsVideoEditBubble
+                              pictureVaultKey={msg.toolAttachment.pictureVaultKey}
+                              durationSec={msg.toolAttachment.durationSec}
+                              timeLabel={msg.timestamp}
+                              statusSlot={isOwn ? renderStatusTicks(msg.status, darkText) : undefined}
+                            />
+                          )}
+
+                          {matchedSite && (
+                            <ToolsWebsiteLinkPreviewBubble
+                              matched={matchedSite}
+                              timeLabel={msg.timestamp}
+                              statusSlot={isOwn ? renderStatusTicks(msg.status, darkText) : undefined}
+                              isOwn={isOwn}
+                              darkText={darkText}
+                              variant="whatsapp"
+                            />
+                          )}
+
+                          {msg.type === 'text' && !msg.toolAttachment && !matchedSite && (
+                            <p className="text-[13px] leading-[1.35] whitespace-pre-wrap break-words pr-1">
+                              {msg.text}
+                            </p>
+                          )}
+
+                          {msg.type === 'image' && (
+                            <div className="pt-0.5 pb-1">
+                              <WAPhotoBubble
                                 mediaId={msg.mediaId}
-                                durationSec={msg.durationSec}
-                                isOwn={isOwn}
-                                darkText={darkText}
-                                avatarMediaId={
-                                  isOwn
-                                    ? profile.avatarMediaId
-                                    : liveSender?.avatarMediaId || msg.senderAvatarMediaId || activeContact?.avatarMediaId
-                                }
-                                senderName={
-                                  isOwn
-                                    ? profile.name
-                                    : liveSender?.name || msg.senderName || activeContact?.name || 'Contact'
-                                }
+                                mediaIds={msg.mediaIds}
+                                onOpenFull={openLightbox}
                               />
                               {msg.text && (
                                 <p className="text-[13px] leading-[1.35] whitespace-pre-wrap break-words pt-1">
@@ -2898,31 +3002,64 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
                                 </p>
                               )}
                             </div>
-                          );
-                        })()}
-                      </>
-                    )}
+                          )}
 
-                    {/* Edited Label + Timestamp + Receipt Ticks */}
-                    <div className="flex items-center justify-end gap-1 mt-0.5 -mb-0.5">
-                      {msg.isEdited && (
-                        <span
-                          className={`text-[9px] italic leading-none ${
-                            darkText ? 'text-zinc-500' : 'text-white/65'
-                          }`}
-                        >
-                          Edited
-                        </span>
-                      )}
-                      <span
-                        className={`text-[9.5px] leading-none ${
-                          darkText ? 'text-zinc-500' : 'text-white/65'
-                        }`}
-                      >
-                        {msg.timestamp}
-                      </span>
-                      {isOwn && renderStatusTicks(msg.status, darkText)}
-                    </div>
+                          {msg.type === 'audio' && (() => {
+                            const liveSender = msg.senderContactId
+                              ? contacts.find((c) => c.id === msg.senderContactId)
+                              : undefined;
+                            return (
+                              <div>
+                                <WAVoiceNoteBubble
+                                  mediaId={msg.mediaId}
+                                  durationSec={msg.durationSec}
+                                  isOwn={isOwn}
+                                  darkText={darkText}
+                                  avatarMediaId={
+                                    isOwn
+                                      ? profile.avatarMediaId
+                                      : liveSender?.avatarMediaId || msg.senderAvatarMediaId || activeContact?.avatarMediaId
+                                  }
+                                  senderName={
+                                    isOwn
+                                      ? profile.name
+                                      : liveSender?.name || msg.senderName || activeContact?.name || 'Contact'
+                                  }
+                                />
+                                {msg.text && (
+                                  <p className="text-[13px] leading-[1.35] whitespace-pre-wrap break-words pt-1">
+                                    {msg.text}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })()}
+
+                          {/* Edited Label + Timestamp + Receipt Ticks */}
+                          {!customHandlesFooter && (
+                            <div className="flex items-center justify-end gap-1 mt-0.5 -mb-0.5">
+                              {msg.isEdited && (
+                                <span
+                                  className={`text-[9px] italic leading-none ${
+                                    darkText ? 'text-zinc-500' : 'text-white/65'
+                                  }`}
+                                >
+                                  Edited
+                                </span>
+                              )}
+                              <span
+                                className={`text-[9.5px] leading-none ${
+                                  darkText ? 'text-zinc-500' : 'text-white/65'
+                                }`}
+                              >
+                                {msg.timestamp}
+                              </span>
+                              {isOwn && renderStatusTicks(msg.status, darkText)}
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
 
                     {/* Reaction Badge Pill */}
                     {msg.reaction && (
@@ -5987,6 +6124,163 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* ==================== TOOLS.COM CONTACT PICKER OVERLAY ==================== */}
+      {pendingToolDispatch && activeAccount && (
+        <div className="absolute inset-0 z-[95] bg-black/80 backdrop-blur-xs flex flex-col pt-12">
+          <div
+            className={`flex-1 flex flex-col rounded-t-3xl overflow-hidden ${
+              isDark ? 'bg-[#111B21] text-white' : 'bg-white text-zinc-900'
+            }`}
+          >
+            <div
+              className={`px-4 py-3 border-b flex items-center justify-between ${
+                isDark ? 'border-white/10' : 'border-zinc-200'
+              }`}
+            >
+              <div>
+                <p className="text-sm font-bold">
+                  {pendingToolDispatch.kind === 'video_call'
+                    ? 'Send Video Call'
+                    : pendingToolDispatch.kind === 'audio'
+                    ? 'Send Audio'
+                    : 'Send Video Edit'}
+                </p>
+                <p className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                  {pendingToolDispatch.kind === 'video_call'
+                    ? 'Select 1 contact to send to'
+                    : 'Select one or multiple contacts'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  clearPendingToolDispatch();
+                  setPendingToolDispatchState(null);
+                }}
+                className="text-xs font-semibold text-rose-500 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-white/5 px-3 py-2">
+              {contacts.map((c) => {
+                const selected = toolSelectedContactIds.includes(c.id);
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      if (pendingToolDispatch.kind === 'video_call') {
+                        setToolSelectedContactIds([c.id]);
+                      } else {
+                        setToolSelectedContactIds((prev) =>
+                          prev.includes(c.id) ? prev.filter((id) => id !== c.id) : [...prev, c.id]
+                        );
+                      }
+                    }}
+                    className={`w-full py-2.5 px-2 rounded-xl flex items-center justify-between gap-3 text-left transition cursor-pointer ${
+                      selected
+                        ? isDark
+                          ? 'bg-emerald-500/15'
+                          : 'bg-emerald-50'
+                        : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <WAAvatar
+                        mediaId={c.avatarMediaId}
+                        name={c.name}
+                        sizeClass="w-10 h-10"
+                        textClass="text-xs"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold truncate">{c.name}</p>
+                        <p className={`text-[10.5px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                          {c.phone}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div
+                      className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                        selected
+                          ? 'bg-emerald-500 border-emerald-500 text-white'
+                          : isDark
+                          ? 'border-zinc-600'
+                          : 'border-zinc-300'
+                      }`}
+                    >
+                      {selected && <Check className="w-3 h-3" />}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              className={`p-4 pb-7 border-t ${
+                isDark ? 'border-white/10' : 'border-zinc-200'
+              }`}
+            >
+              <button
+                type="button"
+                disabled={toolSelectedContactIds.length === 0}
+                onClick={() => {
+                  const payloadAttachment: ToolsChatAttachment =
+                    pendingToolDispatch.kind === 'audio'
+                      ? {
+                          kind: 'audio',
+                          platform: pendingToolDispatch.platform,
+                          durationSec: pendingToolDispatch.durationSec,
+                          customVoice: pendingToolDispatch.customVoice,
+                          whatToSay: pendingToolDispatch.whatToSay,
+                        }
+                      : pendingToolDispatch.kind === 'video_call'
+                      ? {
+                          kind: 'video_call',
+                          platform: 'WhatsApp',
+                          durationSec: pendingToolDispatch.durationSec,
+                          meName: pendingToolDispatch.meName,
+                          receiverName: pendingToolDispatch.receiverName,
+                          topic: pendingToolDispatch.topic,
+                          description: pendingToolDispatch.description,
+                        }
+                      : {
+                          kind: 'video_edit',
+                          durationSec: pendingToolDispatch.durationSec,
+                          pictureVaultKey: pendingToolDispatch.pictureVaultKey,
+                          description: pendingToolDispatch.description,
+                        };
+
+                  toolSelectedContactIds.forEach((cid) => {
+                    appendMessage(cid, 'user', {
+                      type: 'text',
+                      toolAttachment: payloadAttachment,
+                    });
+                  });
+
+                  consumeToolUsageAfterDispatch(pendingToolDispatch);
+                  const firstId = toolSelectedContactIds[0];
+                  setPendingToolDispatchState(null);
+                  setToolSelectedContactIds([]);
+                  if (firstId) setActiveContactId(firstId);
+                  setInlineNotice(
+                    `Sent to ${toolSelectedContactIds.length} contact(s). Script sent to Mail.`
+                  );
+                }}
+                className="w-full py-3 rounded-2xl bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+                <span>
+                  Send ({toolSelectedContactIds.length})
+                </span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

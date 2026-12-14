@@ -1,4 +1,5 @@
 import { getSimulatedTime } from './time';
+import { ToolsChatAttachment } from './toolsCom';
 import {
   FacebookAccount,
   FacebookUserPost,
@@ -87,6 +88,7 @@ export interface MetaInboxMessage {
   sender: 'lead' | 'page';
   text: string;
   mediaKeys?: string[];
+  toolAttachment?: ToolsChatAttachment;
   timestamp: number;
   edited?: boolean;
 }
@@ -638,20 +640,22 @@ export function addMetaInboxMessage(
   threadId: string,
   sender: 'lead' | 'page',
   text: string,
-  mediaKeys?: string[]
+  mediaKeys?: string[],
+  toolAttachment?: ToolsChatAttachment
 ): MetaInboxMessage | null {
   const clean = text.trim();
   const validMedia =
     Array.isArray(mediaKeys) && mediaKeys.length > 0
       ? mediaKeys.filter((k) => typeof k === 'string' && k.length > 0)
       : undefined;
-  if (!clean && !validMedia) return null;
+  if (!clean && !validMedia && !toolAttachment) return null;
   const nowSim = getSimulatedTime();
   const msg: MetaInboxMessage = {
     id: `mmsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     sender,
     text: clean,
     ...(validMedia ? { mediaKeys: validMedia } : {}),
+    ...(toolAttachment ? { toolAttachment } : {}),
     timestamp: nowSim,
   };
   const next = readAllMetaInboxThreads().map((t) =>

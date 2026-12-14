@@ -370,6 +370,7 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
   const [customTransferBank, setCustomTransferBank] = useState<string>('');
   const [transferAmount, setTransferAmount] = useState<string>('');
   const [resolvedName, setResolvedName] = useState<string>('');
+  const [resolvedBankLabel, setResolvedBankLabel] = useState<string>('');
   const [isEditingResolvedName, setIsEditingResolvedName] = useState<boolean>(false);
   const [customRecipientName, setCustomRecipientName] = useState<string>('');
   const [isResolvingAccount, setIsResolvingAccount] = useState<boolean>(false);
@@ -573,6 +574,24 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
           const timer = setTimeout(() => {
             setResolvedName(resolvedVpnName);
             setCustomRecipientName(resolvedVpnName);
+            setResolvedBankLabel('');
+            setIsResolvingAccount(false);
+          }, 400);
+          return () => clearTimeout(timer);
+        }
+
+        const rawTools = localStorage.getItem('tools_com_checkout_v1');
+        const toolsSession = rawTools ? JSON.parse(rawTools) : null;
+        if (toolsSession && String(toolsSession.accountNumber).trim() === cleaned) {
+          const resolvedToolsName = toolsSession.accountName || 'Tools.com Services';
+          const resolvedToolsBank = toolsSession.bankName || 'ToolsPro Microfinance Bank';
+          setIsResolvingAccount(true);
+          const timer = setTimeout(() => {
+            setResolvedName(resolvedToolsName);
+            setCustomRecipientName(resolvedToolsName);
+            setResolvedBankLabel(resolvedToolsBank);
+            setTransferBank('Other');
+            setCustomTransferBank(resolvedToolsBank);
             setIsResolvingAccount(false);
           }, 400);
           return () => clearTimeout(timer);
@@ -583,6 +602,7 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
 
       setIsResolvingAccount(true);
       setResolvedName('');
+      setResolvedBankLabel('');
       const timer = setTimeout(() => {
         // Mock deterministic names
         const suffix = cleaned.slice(-3);
@@ -595,11 +615,13 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
         
         setResolvedName(name);
         setCustomRecipientName(name);
+        setResolvedBankLabel('');
         setIsResolvingAccount(false);
       }, 1800);
       return () => clearTimeout(timer);
     } else {
       setResolvedName('');
+      setResolvedBankLabel('');
       setIsResolvingAccount(false);
     }
   }, [transferTargetAcct]);
@@ -2276,6 +2298,11 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
                     ) : (
                       <span className="text-xs font-extrabold truncate block">
                         {customRecipientName || resolvedName}
+                      </span>
+                    )}
+                    {resolvedBankLabel && (
+                      <span className="text-[10px] font-semibold text-[#00C37A] block mt-0.5 truncate">
+                        Bank: {resolvedBankLabel}
                       </span>
                     )}
                   </div>

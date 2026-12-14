@@ -5,11 +5,13 @@ import {
 } from 'lucide-react';
 import { LogsMarketplace } from './LogsMarketplace';
 import { EverythingFbApp } from './EverythingFbApp';
+import { ToolsComSite } from './ToolsComSite';
 
 interface SafariAppProps {
   systemTime: Date;
   onTriggerNotification: (title: string, body: string) => void;
   addLog: (msg: string) => void;
+  setActiveApp?: (id: string | null) => void;
 }
 
 export interface LogListing {
@@ -36,7 +38,8 @@ export interface CCVLogListing {
 export const SafariApp: React.FC<SafariAppProps> = ({
   systemTime,
   onTriggerNotification,
-  addLog
+  addLog,
+  setActiveApp
 }) => {
   const [url, setUrl] = useState<string>(() => {
     return localStorage.getItem('safari_url_input_v1') || localStorage.getItem('safari_active_url_v1') || 'https://ai.studio/build';
@@ -576,6 +579,7 @@ export const SafariApp: React.FC<SafariAppProps> = ({
     .toLowerCase();
   const isLogsMarketplace = normalizedUrl === 'logs.com';
   const isEverythingFb = normalizedUrl === 'everythingfb.com';
+  const isToolsCom = normalizedUrl === 'tools.com';
   const isCCVDarkweb = normalizedUrl === 'debitcardccv.com';
   const isLogsPortal = activeTabUrl === 'lightweb.log.com' || activeTabUrl === 'darkweb.logs.com';
   const hasCCVAccess = ccvSubExpiresAt > Date.now();
@@ -793,6 +797,16 @@ export const SafariApp: React.FC<SafariAppProps> = ({
           >
             Everythingfb.com
           </button>
+          <button 
+            onClick={() => handleNavigate('https://tools.com')}
+            className={`px-2 py-0.5 rounded-md border transition whitespace-nowrap ${
+              isToolsCom
+                ? 'bg-blue-600/25 text-blue-300 border-blue-500/50 font-bold'
+                : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white'
+            }`}
+          >
+            tools.com
+          </button>
         </div>
       </div>
 
@@ -809,6 +823,13 @@ export const SafariApp: React.FC<SafariAppProps> = ({
           <EverythingFbApp
             onTriggerNotification={onTriggerNotification}
             addLog={addLog}
+          />
+        ) : isToolsCom ? (
+          <ToolsComSite
+            systemTime={systemTime}
+            onTriggerNotification={onTriggerNotification}
+            addLog={addLog}
+            setActiveApp={setActiveApp}
           />
         ) : /* INTERCEPTION FOR DEBITCARDCCV.COM */
         isCCVDarkweb ? (

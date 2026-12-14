@@ -80,6 +80,40 @@ const EmailBodyWithCopyButtons: React.FC<{ content: string }> = ({ content }) =>
   return (
     <div className="space-y-1.5 font-sans text-xs pt-3 leading-relaxed text-left">
       {lines.map((line, idx) => {
+        const fullLineMatch = line.match(
+          /^([-•]?\s*)(Website Link|Website Name|Website Bio|Website Description|Domain|Script):\s*(.+)$/i
+        );
+        if (fullLineMatch) {
+          const prefix = fullLineMatch[1] || '';
+          const label = fullLineMatch[2];
+          const val = fullLineMatch[3].trim();
+          const isCopied = copiedVal === val;
+
+          return (
+            <div key={idx} className="min-h-[1.25rem] leading-relaxed py-0.5">
+              <div className="inline-flex items-center gap-1.5 flex-wrap">
+                <span className="font-medium text-inherit">{prefix}{label}: </span>
+                <span className="font-mono font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/30 text-[11px] select-all break-all">
+                  {val}
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => handleCopy(val, e)}
+                  className={`px-2 py-0.5 text-[9.5px] font-mono font-bold rounded-lg inline-flex items-center gap-1 transition cursor-pointer border shadow-xs active:scale-95 ${
+                    isCopied
+                      ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
+                      : 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border-sky-500/40'
+                  }`}
+                  title={`Copy ${label}`}
+                >
+                  {isCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-sky-300" />}
+                  <span>{isCopied ? 'Copied!' : 'Copy'}</span>
+                </button>
+              </div>
+            </div>
+          );
+        }
+
         const kvRegex = /([-•]?\s*)(Login Email|Card Number|Cardholder Name|Name|E-Code|E-code|eCode|Code|Security PIN|PIN|Email Address|Email|Username \/ Email|Username|User|Account Email|Login|Temporary Password|Password|Pass|Account Number|Account #|Account):\s*([^\n,;]+)/gi;
         const matches = Array.from(line.matchAll(kvRegex));
 
@@ -3314,6 +3348,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         systemTime={systemTime}
         onTriggerNotification={onTriggerNotification}
         addLog={addLog}
+        setActiveApp={setActiveApp}
       />
     );
   };

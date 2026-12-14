@@ -109,6 +109,7 @@ import { getSimulatedTime } from '../lib/time';
 import { getActiveVpnTierSpec, VPN_SUBSCRIPTION_EVENT } from '../lib/vpnSubscription';
 import { INITIAL_SONGS } from '../data';
 import { FacebookMessengerOverlay, MessengerPeerTarget } from './FacebookMessengerOverlay';
+import { TOOLS_STATE_EVENT, readPendingToolDispatch } from '../lib/toolsCom';
 import { FacebookPageWizard } from './FacebookPageWizard';
 import { FbMultiPhotoGrid } from './FbMultiPhotoGrid';
 import {
@@ -889,6 +890,18 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
     setMessengerTargetPeer(peer || null);
     setMessengerOpen(true);
   }, []);
+
+  useEffect(() => {
+    const checkToolLaunch = () => {
+      const pending = readPendingToolDispatch();
+      if (pending && pending.platform === 'Messenger' && activeAccount) {
+        setMessengerOpen(true);
+      }
+    };
+    checkToolLaunch();
+    window.addEventListener(TOOLS_STATE_EVENT, checkToolLaunch);
+    return () => window.removeEventListener(TOOLS_STATE_EVENT, checkToolLaunch);
+  }, [activeAccount]);
 
   // =========================================================================
   // AUTH & SIGN-UP HANDLERS

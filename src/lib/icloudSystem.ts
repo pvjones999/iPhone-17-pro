@@ -227,8 +227,8 @@ export const RESETTABLE_APP_GROUPS: ResettableAppGroup[] = [
     id: 'safari',
     name: 'Safari & Web Sites',
     category: 'Web',
-    description: 'Everythingfb.com, Logs.com & browser history',
-    prefixes: ['safari_', 'everythingfb_', 'logs_marketplace_', 'logs_'],
+    description: 'Everythingfb.com, Logs.com, tools.com & browser history',
+    prefixes: ['safari_', 'everythingfb_', 'logs_marketplace_', 'logs_', 'tools_com_'],
     exactKeys: [],
   },
   {

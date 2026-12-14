@@ -26,6 +26,20 @@ import {
 import { saveFacebookChatMedia } from '../lib/facebookDb';
 import { FacebookSuggestedFriend } from '../lib/facebookFeedEngine';
 import { FbMultiPhotoGrid } from './FbMultiPhotoGrid';
+import {
+  TOOLS_STATE_EVENT,
+  ToolsChatAttachment,
+  ToolsPendingDispatch,
+  clearPendingToolDispatch,
+  consumeToolUsageAfterDispatch,
+  matchToolsWebsiteInText,
+  readPendingToolDispatch,
+} from '../lib/toolsCom';
+import {
+  ToolsMessengerAudioBubble,
+  ToolsVideoEditBubble,
+  ToolsWebsiteLinkPreviewBubble,
+} from './ToolsMessageBubbles';
 
 interface StagedPhotoItem {
   id: string;
@@ -146,6 +160,26 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
   const [userStagedPhotos, setUserStagedPhotos] = useState<StagedPhotoItem[]>([]);
   const [spoofStagedPhotos, setSpoofStagedPhotos] = useState<StagedPhotoItem[]>([]);
   const [isSendingMedia, setIsSendingMedia] = useState(false);
+
+  const [pendingToolDispatch, setPendingToolDispatchState] = useState<ToolsPendingDispatch | null>(() => {
+    const p = readPendingToolDispatch();
+    return p && p.platform === 'Messenger' ? p : null;
+  });
+  const [selectedToolPeerIds, setSelectedToolPeerIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    const syncDispatch = () => {
+      const p = readPendingToolDispatch();
+      if (p && p.platform === 'Messenger') {
+        setPendingToolDispatchState(p);
+        setSelectedToolPeerIds([]);
+      } else {
+        setPendingToolDispatchState(null);
+      }
+    };
+    window.addEventListener(TOOLS_STATE_EVENT, syncDispatch);
+    return () => window.removeEventListener(TOOLS_STATE_EVENT, syncDispatch);
+  }, []);
 
   const userPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const spoofPhotoInputRef = useRef<HTMLInputElement | null>(null);
@@ -412,6 +446,9 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
           {activeThread.messages.map((msg) => {
             const isUser = msg.sender === 'user';
             const hasMedia = Array.isArray(msg.mediaKeys) && msg.mediaKeys.length > 0;
+            const matchedSite =
+              msg.text && !msg.toolAttachment ? matchToolsWebsiteInText(msg.text) : null;
+
             return (
               <div
                 key={msg.id}
@@ -426,31 +463,67 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
                   />
                 )}
                 <div className={`max-w-[78%] flex flex-col gap-1 ${isUser ? 'items-end' : 'items-start'}`}>
-                  {hasMedia && (
-                    <FbMultiPhotoGrid mediaKeys={msg.mediaKeys!} source="chat" variant="chat" />
-                  )}
-                  {msg.text && (
-                    <div
-                      className={`px-3.5 py-2 rounded-2xl text-[13.5px] leading-snug break-words ${
-                        isUser
-                          ? 'bg-[#0084FF] text-white rounded-br-md'
-                          : isDark
-                            ? 'bg-[#303030] text-[#E4E6EB] rounded-bl-md'
-                            : 'bg-[#E4E6EB] text-[#050505] rounded-bl-md'
-                      }`}
-                    >
-                      {msg.text}
-                    </div>
-                  )}
-                  <div className={`flex items-center gap-1 px-1 text-[10px] ${mutedClass}`}>
-                    <span>{msg.timeLabel}</span>
-                    {isUser &&
-                      (msg.seen ? (
-                        <CheckCheck className="w-3 h-3 text-[#0084FF]" />
+                  {msg.toolAttachment?.kind === 'audio' ? (
+                    <ToolsMessengerAudioBubble
+                      durationSec={msg.toolAttachment.durationSec}
+                      statusLabel={msg.seen ? 'Seen' : 'Sent'}
+                    />
+                  ) : msg.toolAttachment?.kind === 'video_edit' ? (
+                    <ToolsVideoEditBubble
+                      pictureVaultKey={msg.toolAttachment.pictureVaultKey}
+                      durationSec={msg.toolAttachment.durationSec}
+                      timeLabel={msg.timeLabel}
+                    />
+                  ) : (
+                    <>
+                      {hasMedia && (
+                        <FbMultiPhotoGrid mediaKeys={msg.mediaKeys!} source="chat" variant="chat" />
+                      )}
+                      {matchedSite ? (
+                        <div
+                          className={`px-2.5 py-2 rounded-2xl ${
+                            isUser
+                              ? 'bg-[#0084FF] text-white rounded-br-md'
+                              : isDark
+                                ? 'bg-[#303030] text-[#E4E6EB] rounded-bl-md'
+                                : 'bg-[#E4E6EB] text-[#050505] rounded-bl-md'
+                          }`}
+                        >
+                          <ToolsWebsiteLinkPreviewBubble
+                            matched={matchedSite}
+                            timeLabel={msg.timeLabel}
+                            isOwn={isUser}
+                            variant="messenger"
+                          />
+                        </div>
                       ) : (
-                        <Check className="w-3 h-3" />
-                      ))}
-                  </div>
+                        msg.text && (
+                          <div
+                            className={`px-3.5 py-2 rounded-2xl text-[13.5px] leading-snug break-words ${
+                              isUser
+                                ? 'bg-[#0084FF] text-white rounded-br-md'
+                                : isDark
+                                  ? 'bg-[#303030] text-[#E4E6EB] rounded-bl-md'
+                                  : 'bg-[#E4E6EB] text-[#050505] rounded-bl-md'
+                            }`}
+                          >
+                            {msg.text}
+                          </div>
+                        )
+                      )}
+                      {!matchedSite && (
+                        <div className={`flex items-center gap-1 px-1 text-[10px] ${mutedClass}`}>
+                          <span>{msg.timeLabel}</span>
+                          {isUser &&
+                            (msg.seen ? (
+                              <CheckCheck className="w-3 h-3 text-[#0084FF]" />
+                            ) : (
+                              <Check className="w-3 h-3" />
+                            ))}
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               </div>
             );
@@ -811,13 +884,17 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
                   <p className={`text-[12.5px] truncate mt-0.5 ${thread.unreadCount > 0 ? 'font-bold' : mutedClass}`}>
                     {last
                       ? `${last.sender === 'user' ? 'You: ' : ''}${
-                          last.text
-                            ? last.mediaKeys && last.mediaKeys.length > 0
-                              ? `📷 ${last.text}`
+                          last.toolAttachment?.kind === 'audio'
+                            ? '🎤 Voice message'
+                            : last.toolAttachment?.kind === 'video_edit'
+                              ? '🎬 Video'
                               : last.text
-                            : last.mediaKeys && last.mediaKeys.length > 1
-                              ? `Sent ${last.mediaKeys.length} photos`
-                              : 'Sent a photo'
+                                ? last.mediaKeys && last.mediaKeys.length > 0
+                                  ? `📷 ${last.text}`
+                                  : last.text
+                                : last.mediaKeys && last.mediaKeys.length > 1
+                                  ? `Sent ${last.mediaKeys.length} photos`
+                                  : 'Sent a photo'
                         }`
                       : 'Tap to start messaging'}
                   </p>
@@ -832,6 +909,141 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
           })
         )}
       </div>
+
+      {/* Pending tools.com Messenger Audio Contact Picker */}
+      {pendingToolDispatch && pendingToolDispatch.kind === 'audio' && (
+        <div className="absolute inset-0 z-[60] bg-black/75 flex flex-col pt-12">
+          <div className={`flex-1 flex flex-col rounded-t-3xl overflow-hidden ${bgClass}`}>
+            <div className={`px-4 py-3 border-b flex items-center justify-between ${borderClass}`}>
+              <div>
+                <p className="text-sm font-bold">Send Messenger Audio</p>
+                <p className={`text-[11px] ${mutedClass}`}>Select one or multiple contacts</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  clearPendingToolDispatch();
+                  setPendingToolDispatchState(null);
+                }}
+                className="text-xs font-semibold text-rose-500 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
+              {(() => {
+                const candidateMap = new Map<string, MessengerPeerTarget>();
+                threads.forEach((t) =>
+                  candidateMap.set(t.peerId, {
+                    peerId: t.peerId,
+                    peerName: t.peerName,
+                    peerAvatarUrl: t.peerAvatarUrl,
+                    peerAvatarBg: t.peerAvatarBg,
+                    peerVerified: t.peerVerified,
+                    peerSubtitle: t.peerSubtitle,
+                  })
+                );
+                quickPeople.forEach((p) => {
+                  if (!candidateMap.has(p.peerId)) candidateMap.set(p.peerId, p);
+                });
+                const candidates = Array.from(candidateMap.values());
+                return candidates.map((person) => {
+                  const selected = selectedToolPeerIds.includes(person.peerId);
+                  return (
+                    <button
+                      key={person.peerId}
+                      type="button"
+                      onClick={() =>
+                        setSelectedToolPeerIds((prev) =>
+                          prev.includes(person.peerId)
+                            ? prev.filter((id) => id !== person.peerId)
+                            : [...prev, person.peerId]
+                        )
+                      }
+                      className={`w-full p-2.5 rounded-xl flex items-center justify-between gap-3 text-left cursor-pointer ${
+                        selected ? 'bg-[#0084FF]/15' : ''
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <MessengerAvatar
+                          src={person.peerAvatarUrl}
+                          name={person.peerName}
+                          bg={person.peerAvatarBg}
+                          sizeClass="w-10 h-10"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold truncate">{person.peerName}</p>
+                          <p className={`text-[10.5px] truncate ${mutedClass}`}>{person.peerSubtitle}</p>
+                        </div>
+                      </div>
+                      <div
+                        className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                          selected ? 'bg-[#0084FF] border-[#0084FF] text-white' : 'border-zinc-400'
+                        }`}
+                      >
+                        {selected && <Check className="w-3 h-3" />}
+                      </div>
+                    </button>
+                  );
+                });
+              })()}
+            </div>
+
+            <div className={`p-4 pb-7 border-t ${borderClass}`}>
+              <button
+                type="button"
+                disabled={selectedToolPeerIds.length === 0}
+                onClick={() => {
+                  const candidateMap = new Map<string, MessengerPeerTarget>();
+                  threads.forEach((t) =>
+                    candidateMap.set(t.peerId, {
+                      peerId: t.peerId,
+                      peerName: t.peerName,
+                      peerAvatarUrl: t.peerAvatarUrl,
+                      peerAvatarBg: t.peerAvatarBg,
+                      peerVerified: t.peerVerified,
+                      peerSubtitle: t.peerSubtitle,
+                    })
+                  );
+                  quickPeople.forEach((p) => {
+                    if (!candidateMap.has(p.peerId)) candidateMap.set(p.peerId, p);
+                  });
+
+                  const toolAttachment: ToolsChatAttachment = {
+                    kind: 'audio',
+                    platform: 'Messenger',
+                    durationSec: pendingToolDispatch.durationSec,
+                    customVoice: pendingToolDispatch.customVoice,
+                    whatToSay: pendingToolDispatch.whatToSay,
+                  };
+
+                  selectedToolPeerIds.forEach((pid) => {
+                    const target = candidateMap.get(pid);
+                    if (!target) return;
+                    appendMessengerMessage(account.id, target, 'user', '', { toolAttachment });
+                  });
+
+                  consumeToolUsageAfterDispatch(pendingToolDispatch);
+                  const firstPeerId = selectedToolPeerIds[0];
+                  setPendingToolDispatchState(null);
+                  setSelectedToolPeerIds([]);
+                  reloadThreads();
+                  if (firstPeerId) setActivePeerId(firstPeerId);
+                  onTriggerNotification?.(
+                    'Messenger',
+                    `Audio sent to ${selectedToolPeerIds.length} contact(s). Script sent to Mail.`
+                  );
+                }}
+                className="w-full py-3 rounded-2xl bg-[#0084FF] disabled:opacity-40 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+                <span>Send ({selectedToolPeerIds.length})</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
