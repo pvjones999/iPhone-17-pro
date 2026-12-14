@@ -84,7 +84,15 @@ function shouldIncludeCaptureNode(node: Node, ignoreControlCenter = false): bool
   if (node instanceof HTMLElement) {
     if (
       node.dataset?.captureIgnore === 'true' ||
-      node.dataset?.html2canvasIgnore === 'true'
+      node.dataset?.html2canvasIgnore === 'true' ||
+      node.dataset?.capPrune === 'true'
+    ) {
+      return false;
+    }
+    if (
+      node.id === 'background_apps_engine' ||
+      node.classList.contains('hidden') ||
+      node.style.display === 'none'
     ) {
       return false;
     }
@@ -134,7 +142,7 @@ function cleanupOrphanedCaptureNodes(): void {
   }
 }
 
-function canvasToCompressedJpegBlob(canvas: HTMLCanvasElement, quality = 0.8): Promise<Blob> {
+function canvasToCompressedJpegBlob(canvas: HTMLCanvasElement, quality = 0.82): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob(
       (blob) => {
@@ -160,7 +168,326 @@ export interface CapturedScreenshotResult {
 const failedExternalUrls = new Set<string>();
 const MAX_FAILED_URL_CACHE = 80;
 
-function sanitizeClonedNode(clonedNode: Node): void {
+interface StickyPinnedInfo {
+  stickyId: string;
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+interface CapturedScrollRecord {
+  id: string;
+  mode: 'anchor-shift' | 'native-scroll';
+  scrollTop: number;
+  scrollLeft: number;
+  lockedHeight: number;
+  lockedWidth: number;
+  anchorMarginTop: number;
+  isFlexCol: boolean;
+  needsRelativePos: boolean;
+  stickyChildren: StickyPinnedInfo[];
+}
+
+interface PreparedCaptureViewport {
+  records: CapturedScrollRecord[];
+  cleanup: () => void;
+}
+
+function hasNonWhitespaceDirectTextNode(el: HTMLElement): boolean {
+  for (let i = 0; i < el.childNodes.length; i++) {
+    const child = el.childNodes[i];
+    if (child.nodeType === Node.TEXT_NODE && (child.textContent || '').trim().length > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Measures every visible scrollable container inside `rootEl` BEFORE cloning:
+ * 1. Tags off-screen direct children inside vertical scrollable lists (`data-cap-prune="true"`)
+ *    so massive lists (e.g. 1,114 WhatsApp group members or long chats) never stall/timeout cloning.
+ * 2. Computes exact sub-pixel `anchorMarginTop` from live `getBoundingClientRect()` so scrolled
+ *    chats, modals, and feeds always render at their exact scrolled viewport position in BOTH
+ *    `html2canvas-pro` and `modern-screenshot` (immune to iframe stylesheet scroll-reset bugs).
+ * 3. Returns a guaranteed `cleanup()` callback that removes all temporary `data-cap-*` attributes.
+ */
+function prepareCaptureViewport(
+  rootEl: HTMLElement,
+  ignoreControlCenter = false
+): PreparedCaptureViewport {
+  const records: CapturedScrollRecord[] = [];
+  const taggedAttrs: Array<{ el: HTMLElement; attr: string }> = [];
+
+  const tag = (el: HTMLElement, attr: string, val: string) => {
+    el.setAttribute(attr, val);
+    taggedAttrs.push({ el, attr });
+  };
+
+  let scrollSeq = 0;
+  let stickySeq = 0;
+  const rootRect = rootEl.getBoundingClientRect();
+  const VIEWPORT_BUFFER_PX = 100;
+
+  const walk = (node: HTMLElement) => {
+    if (!shouldIncludeCaptureNode(node, ignoreControlCenter)) return;
+
+    const cs = window.getComputedStyle(node);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return;
+
+    const rect = node.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    // Skip subtrees completely outside the visible phone screen
+    if (
+      rect.bottom < rootRect.top - 40 ||
+      rect.top > rootRect.bottom + 40 ||
+      rect.right < rootRect.left - 40 ||
+      rect.left > rootRect.right + 40
+    ) {
+      return;
+    }
+
+    const overflowY = cs.overflowY;
+    const overflowX = cs.overflowX;
+    const isVertScrollable =
+      (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') &&
+      node.scrollHeight > node.clientHeight + 2;
+    const isHorizScrollable =
+      (overflowX === 'auto' || overflowX === 'scroll' || overflowX === 'overlay') &&
+      node.scrollWidth > node.clientWidth + 2;
+
+    const prunedInThisContainer = new Set<HTMLElement>();
+
+    if (isVertScrollable || isHorizScrollable) {
+      const scrollTop = node.scrollTop;
+      const scrollLeft = node.scrollLeft;
+      const borderTop = parseFloat(cs.borderTopWidth) || 0;
+      const paddingTop = parseFloat(cs.paddingTop) || 0;
+      const borderLeft = parseFloat(cs.borderLeftWidth) || 0;
+
+      const isFlex = cs.display === 'flex' || cs.display === 'inline-flex';
+      const isSingleColVertical =
+        isVertScrollable &&
+        scrollLeft === 0 &&
+        cs.display !== 'grid' &&
+        cs.display !== 'inline-grid' &&
+        (!isFlex ||
+          (cs.flexDirection === 'column' &&
+            cs.flexWrap !== 'wrap' &&
+            cs.flexWrap !== 'wrap-reverse')) &&
+        node.children.length > 0 &&
+        !hasNonWhitespaceDirectTextNode(node);
+
+      const shouldProcess =
+        scrollTop > 0 ||
+        scrollLeft > 0 ||
+        (isSingleColVertical && node.children.length > 20);
+
+      if (shouldProcess) {
+        const scrollId = String(++scrollSeq);
+        tag(node, 'data-cap-scroll-id', scrollId);
+
+        let usedAnchorShift = false;
+
+        if (isSingleColVertical) {
+          const directChildren = Array.from(node.children) as HTMLElement[];
+          let anchorChild: HTMLElement | null = null;
+          let anchorMarginTop = 0;
+          const stickyChildren: StickyPinnedInfo[] = [];
+
+          // Effective vertical clipping window intersected with screen bounds
+          const visTop = Math.max(rect.top, rootRect.top) - VIEWPORT_BUFFER_PX;
+          const visBottom = Math.min(rect.bottom, rootRect.bottom) + VIEWPORT_BUFFER_PX;
+
+          for (const child of directChildren) {
+            if (!shouldIncludeCaptureNode(child, ignoreControlCenter)) continue;
+            const childCs = window.getComputedStyle(child);
+            if (childCs.display === 'none') continue;
+
+            const pos = childCs.position;
+            if (pos === 'absolute' || pos === 'fixed') {
+              continue;
+            }
+
+            const cRect = child.getBoundingClientRect();
+
+            if (pos === 'sticky') {
+              if (cRect.bottom < visTop || cRect.top > visBottom) {
+                tag(child, 'data-cap-prune', 'true');
+                prunedInThisContainer.add(child);
+              } else {
+                const stickyId = `${scrollId}_s_${++stickySeq}`;
+                tag(child, 'data-cap-sticky-id', stickyId);
+                stickyChildren.push({
+                  stickyId,
+                  top: cRect.top - rect.top - borderTop,
+                  left: cRect.left - rect.left - borderLeft,
+                  width: cRect.width,
+                  height: cRect.height,
+                });
+              }
+              continue;
+            }
+
+            // Normal flow child: prune if strictly outside visible scroll window
+            const isOutside =
+              (cRect.height > 0 && (cRect.bottom < visTop || cRect.top > visBottom)) ||
+              (cRect.height === 0 && (cRect.top < visTop || cRect.top > visBottom));
+
+            if (isOutside && directChildren.length > 1) {
+              tag(child, 'data-cap-prune', 'true');
+              prunedInThisContainer.add(child);
+              continue;
+            }
+
+            if (!anchorChild && (cRect.height > 0 || directChildren.length === 1)) {
+              anchorChild = child;
+              anchorMarginTop = cRect.top - (rect.top + borderTop + paddingTop);
+            }
+          }
+
+          if (anchorChild) {
+            tag(anchorChild, 'data-cap-anchor-id', scrollId);
+            records.push({
+              id: scrollId,
+              mode: 'anchor-shift',
+              scrollTop,
+              scrollLeft,
+              lockedHeight: rect.height,
+              lockedWidth: rect.width,
+              anchorMarginTop,
+              isFlexCol: cs.display.includes('flex'),
+              needsRelativePos: stickyChildren.length > 0 && cs.position === 'static',
+              stickyChildren,
+            });
+            usedAnchorShift = true;
+          }
+        }
+
+        if (!usedAnchorShift && (scrollTop > 0 || scrollLeft > 0)) {
+          records.push({
+            id: scrollId,
+            mode: 'native-scroll',
+            scrollTop,
+            scrollLeft,
+            lockedHeight: rect.height,
+            lockedWidth: rect.width,
+            anchorMarginTop: 0,
+            isFlexCol: cs.display.includes('flex'),
+            needsRelativePos: false,
+            stickyChildren: [],
+          });
+        }
+      }
+    }
+
+    // Recurse only into non-pruned visible children
+    const children = node.children;
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i];
+      if (child instanceof HTMLElement && !prunedInThisContainer.has(child)) {
+        walk(child);
+      }
+    }
+  };
+
+  walk(rootEl);
+
+  const cleanup = () => {
+    for (let i = taggedAttrs.length - 1; i >= 0; i--) {
+      const { el, attr } = taggedAttrs[i];
+      try {
+        el.removeAttribute(attr);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  return { records, cleanup };
+}
+
+/**
+ * Applies prepared scroll viewport transforms & pruning inside a cloned capture document
+ * AFTER stylesheets and fonts have loaded.
+ */
+function applyPreparedViewportToClone(
+  clonedRoot: HTMLElement,
+  records: CapturedScrollRecord[]
+): void {
+  // Belt-and-suspenders removal of any pruned nodes that a capture engine still cloned
+  clonedRoot.querySelectorAll('[data-cap-prune="true"]').forEach((node) => {
+    if (node.parentNode) {
+      node.parentNode.removeChild(node);
+    }
+  });
+
+  // Process anchor-shift containers first so layout heights stabilize before native-scroll restores
+  for (const rec of records) {
+    const clonedScrollEl = clonedRoot.querySelector<HTMLElement>(
+      `[data-cap-scroll-id="${rec.id}"]`
+    );
+    if (!clonedScrollEl) continue;
+
+    if (rec.mode === 'anchor-shift') {
+      clonedScrollEl.style.setProperty('overflow', 'hidden', 'important');
+      clonedScrollEl.style.setProperty('height', `${rec.lockedHeight}px`, 'important');
+      clonedScrollEl.style.setProperty('max-height', `${rec.lockedHeight}px`, 'important');
+      clonedScrollEl.style.setProperty('min-height', `${rec.lockedHeight}px`, 'important');
+      if (rec.isFlexCol) {
+        clonedScrollEl.style.setProperty('justify-content', 'flex-start', 'important');
+      }
+      if (rec.needsRelativePos) {
+        clonedScrollEl.style.setProperty('position', 'relative', 'important');
+      }
+      clonedScrollEl.scrollTop = 0;
+      clonedScrollEl.scrollLeft = 0;
+
+      // Pin any visible sticky headers to their exact live coordinates without shifting flow children
+      for (const st of rec.stickyChildren) {
+        const clonedSticky = clonedScrollEl.querySelector<HTMLElement>(
+          `[data-cap-sticky-id="${st.stickyId}"]`
+        );
+        if (clonedSticky) {
+          clonedSticky.style.setProperty('position', 'absolute', 'important');
+          clonedSticky.style.setProperty('top', `${st.top}px`, 'important');
+          clonedSticky.style.setProperty('left', `${st.left}px`, 'important');
+          clonedSticky.style.setProperty('width', `${st.width}px`, 'important');
+          clonedSticky.style.setProperty('z-index', '25', 'important');
+          clonedSticky.style.setProperty('margin', '0px', 'important');
+        }
+      }
+
+      const clonedAnchor = clonedScrollEl.querySelector<HTMLElement>(
+        `[data-cap-anchor-id="${rec.id}"]`
+      );
+      if (clonedAnchor) {
+        clonedAnchor.style.setProperty('margin-top', `${rec.anchorMarginTop}px`, 'important');
+        clonedAnchor.style.setProperty('margin-block-start', `${rec.anchorMarginTop}px`, 'important');
+      }
+    }
+  }
+
+  // Restore native scroll positions for grids / horizontal scrollers AFTER stylesheets have loaded
+  for (const rec of records) {
+    if (rec.mode !== 'native-scroll') continue;
+    const clonedScrollEl = clonedRoot.querySelector<HTMLElement>(
+      `[data-cap-scroll-id="${rec.id}"]`
+    );
+    if (!clonedScrollEl) continue;
+    clonedScrollEl.scrollTop = rec.scrollTop;
+    clonedScrollEl.scrollLeft = rec.scrollLeft;
+  }
+}
+
+function sanitizeClonedNode(
+  clonedNode: Node,
+  scrollRecordMap?: Map<string, CapturedScrollRecord>,
+  anchorRecordMap?: Map<string, CapturedScrollRecord>,
+  stickyRecordMap?: Map<string, StickyPinnedInfo>
+): void {
   if (clonedNode instanceof HTMLElement) {
     clonedNode.style.removeProperty('-webkit-mask-image');
     clonedNode.style.removeProperty('mask-image');
@@ -173,11 +500,49 @@ function sanitizeClonedNode(clonedNode: Node): void {
     clonedNode.style.removeProperty('contain-intrinsic-inline-size');
     clonedNode.style.removeProperty('contain-intrinsic-width');
     clonedNode.style.removeProperty('contain-intrinsic-height');
-    if (clonedNode.style.position === 'sticky') {
-      clonedNode.style.position = 'relative';
-    }
     clonedNode.style.transition = 'none';
     clonedNode.style.animation = 'none';
+
+    const scrollId = clonedNode.getAttribute('data-cap-scroll-id');
+    if (scrollId && scrollRecordMap) {
+      const rec = scrollRecordMap.get(scrollId);
+      if (rec && rec.mode === 'anchor-shift') {
+        clonedNode.style.setProperty('overflow', 'hidden', 'important');
+        clonedNode.style.setProperty('height', `${rec.lockedHeight}px`, 'important');
+        clonedNode.style.setProperty('max-height', `${rec.lockedHeight}px`, 'important');
+        clonedNode.style.setProperty('min-height', `${rec.lockedHeight}px`, 'important');
+        if (rec.isFlexCol) {
+          clonedNode.style.setProperty('justify-content', 'flex-start', 'important');
+        }
+        if (rec.needsRelativePos) {
+          clonedNode.style.setProperty('position', 'relative', 'important');
+        }
+      }
+    }
+
+    const anchorId = clonedNode.getAttribute('data-cap-anchor-id');
+    if (anchorId && anchorRecordMap) {
+      const rec = anchorRecordMap.get(anchorId);
+      if (rec && rec.mode === 'anchor-shift') {
+        clonedNode.style.setProperty('margin-top', `${rec.anchorMarginTop}px`, 'important');
+        clonedNode.style.setProperty('margin-block-start', `${rec.anchorMarginTop}px`, 'important');
+      }
+    }
+
+    const stickyId = clonedNode.getAttribute('data-cap-sticky-id');
+    if (stickyId && stickyRecordMap) {
+      const st = stickyRecordMap.get(stickyId);
+      if (st) {
+        clonedNode.style.setProperty('position', 'absolute', 'important');
+        clonedNode.style.setProperty('top', `${st.top}px`, 'important');
+        clonedNode.style.setProperty('left', `${st.left}px`, 'important');
+        clonedNode.style.setProperty('width', `${st.width}px`, 'important');
+        clonedNode.style.setProperty('z-index', '25', 'important');
+        clonedNode.style.setProperty('margin', '0px', 'important');
+      }
+    } else if (clonedNode.style.position === 'sticky') {
+      clonedNode.style.position = 'relative';
+    }
   }
 }
 
@@ -204,14 +569,29 @@ function buildModernScreenshotOptions(
   height: number,
   scale: number,
   stripExternalImages: boolean,
-  ignoreControlCenter = false
+  ignoreControlCenter = false,
+  records: CapturedScrollRecord[] = []
 ) {
+  const scrollRecordMap = new Map<string, CapturedScrollRecord>();
+  const anchorRecordMap = new Map<string, CapturedScrollRecord>();
+  const stickyRecordMap = new Map<string, StickyPinnedInfo>();
+
+  for (const r of records) {
+    scrollRecordMap.set(r.id, r);
+    if (r.mode === 'anchor-shift') {
+      anchorRecordMap.set(r.id, r);
+      for (const st of r.stickyChildren) {
+        stickyRecordMap.set(st.stickyId, st);
+      }
+    }
+  }
+
   return {
     width,
     height,
     scale,
     backgroundColor: '#000000',
-    timeout: 1200,
+    timeout: 1500,
     features: {
       copyScrollbar: false,
       removeAbnormalAttributes: true,
@@ -235,19 +615,20 @@ function buildModernScreenshotOptions(
       borderRadius: '0',
     },
     filter: (node: Node) => shouldIncludeCaptureNode(node, ignoreControlCenter),
-    onCloneEachNode: sanitizeClonedNode,
+    onCloneEachNode: (clonedNode: Node) =>
+      sanitizeClonedNode(clonedNode, scrollRecordMap, anchorRecordMap, stickyRecordMap),
   };
 }
 
 /**
- * Fast, accurate, non-blocking screenshot capture directly to a compressed JPEG Blob for real device download:
+ * Fast, scroll-accurate, non-blocking screenshot capture directly to a compressed JPEG Blob:
  * 1. Strict `isCapturing` concurrency lock prevents overlapping calls
- * 2. Capped to `scale: 1` (never multiplied by high mobile devicePixelRatio)
- * 3. Primary `html2canvas-pro` (native Canvas 2D rendering using real loaded fonts, Tailwind v4 `oklch()`/`color-mix()`,
- *    `object-fit`, and exact inner scroll positions without SVG `<foreignObject>` overlap/WebKit bugs)
- *    + `modern-screenshot` fallback
- * 4. Compresses output directly to a JPEG Blob (`quality: 0.8`) — NOT saved to in-simulator Photos app
- * 5. Immediately releases canvas memory (`canvas.width = 0; canvas.height = 0;`) right after Blob creation
+ * 2. Prepares live scroll viewport snapshot + off-screen DOM pruning so scrolled chats,
+ *    long feeds, and 1,100+ member WhatsApp groups capture at their exact visible scroll position
+ * 3. Primary `html2canvas-pro` + `modern-screenshot` fallbacks, all honoring pruned off-screen
+ *    subtrees and exact scroll offsets
+ * 4. Compresses output directly to a JPEG Blob (`quality: 0.82`)
+ * 5. Immediately releases canvas memory and cleans all temporary capture attributes
  */
 export async function captureScreenToJpegBlob(
   element: HTMLElement,
@@ -258,6 +639,7 @@ export async function captureScreenToJpegBlob(
 
   const ignoreControlCenter = Boolean(options?.ignoreControlCenter);
   let capturedCanvas: HTMLCanvasElement | null = null;
+  let prepared: PreparedCaptureViewport | null = null;
 
   try {
     const width = element.clientWidth || 366;
@@ -267,11 +649,14 @@ export async function captureScreenToJpegBlob(
       failedExternalUrls.clear();
     }
 
+    // Measure live scroll positions & tag off-screen rows BEFORE any cloning occurs
+    prepared = prepareCaptureViewport(element, ignoreControlCenter);
+
     let blob: Blob | null = null;
     let outWidth = width;
     let outHeight = height;
 
-    // Pass 1 (Primary): html2canvas-pro at scale: 1 (exact fonts, exact scroll clipping, oklch/object-fit safe)
+    // Pass 1 (Primary): html2canvas-pro at scale: 1
     try {
       capturedCanvas = await withCaptureTimeout(
         html2canvas(element, {
@@ -284,8 +669,7 @@ export async function captureScreenToJpegBlob(
           backgroundColor: '#000000',
           ignoreElements: (el) => !shouldIncludeCaptureNode(el, ignoreControlCenter),
           onclone: (clonedDoc, clonedEl) => {
-            // Prevent CSS @keyframes animations (e.g. .animate-fadeIn / .animate-scaleIn)
-            // from restarting at `from { opacity: 0 }` inside the cloned capture iframe
+            // Prevent CSS @keyframes animations from restarting at `from { opacity: 0 }`
             const freezeStyle = clonedDoc.createElement('style');
             freezeStyle.textContent = `
               *, *::before, *::after {
@@ -310,15 +694,20 @@ export async function captureScreenToJpegBlob(
                   el.style.contentVisibility = 'visible';
                   el.style.contain = 'none';
                 });
+
+              // Apply exact scrolled viewport positions & remove any remaining pruned nodes
+              if (prepared) {
+                applyPreparedViewportToClone(clonedEl, prepared.records);
+              }
             }
           },
         }),
-        4500
+        6000
       );
       if (capturedCanvas.width > 0 && capturedCanvas.height > 0) {
         outWidth = capturedCanvas.width;
         outHeight = capturedCanvas.height;
-        blob = await canvasToCompressedJpegBlob(capturedCanvas, 0.8);
+        blob = await canvasToCompressedJpegBlob(capturedCanvas, 0.82);
       }
     } catch {
       // Fall through to Pass 2
@@ -333,14 +722,21 @@ export async function captureScreenToJpegBlob(
         capturedCanvas = await withCaptureTimeout(
           domToCanvas(
             element,
-            buildModernScreenshotOptions(width, height, 1, false, ignoreControlCenter)
+            buildModernScreenshotOptions(
+              width,
+              height,
+              1,
+              false,
+              ignoreControlCenter,
+              prepared.records
+            )
           ),
-          3500
+          4000
         );
         if (capturedCanvas.width > 0 && capturedCanvas.height > 0) {
           outWidth = capturedCanvas.width;
           outHeight = capturedCanvas.height;
-          blob = await canvasToCompressedJpegBlob(capturedCanvas, 0.8);
+          blob = await canvasToCompressedJpegBlob(capturedCanvas, 0.82);
         }
       } catch {
         // Fall through to Pass 3
@@ -355,13 +751,20 @@ export async function captureScreenToJpegBlob(
       capturedCanvas = await withCaptureTimeout(
         domToCanvas(
           element,
-          buildModernScreenshotOptions(width, height, 1, true, ignoreControlCenter)
+          buildModernScreenshotOptions(
+            width,
+            height,
+            1,
+            true,
+            ignoreControlCenter,
+            prepared.records
+          )
         ),
-        3500
+        4000
       );
       outWidth = capturedCanvas.width || width;
       outHeight = capturedCanvas.height || height;
-      blob = await canvasToCompressedJpegBlob(capturedCanvas, 0.8);
+      blob = await canvasToCompressedJpegBlob(capturedCanvas, 0.82);
       releaseCanvasMemory(capturedCanvas);
       capturedCanvas = null;
     }
@@ -374,6 +777,10 @@ export async function captureScreenToJpegBlob(
       height: outHeight,
     };
   } finally {
+    if (prepared) {
+      prepared.cleanup();
+      prepared = null;
+    }
     releaseCanvasMemory(capturedCanvas);
     capturedCanvas = null;
     cleanupOrphanedCaptureNodes();
@@ -392,7 +799,7 @@ const FRAME_INTERVAL_MS = Math.round(1000 / RECORDING_MAX_FPS); // ~167ms
 const MIN_MAIN_THREAD_IDLE_MS = 85; // Guaranteed UI responsiveness gap between captures
 
 /**
- * Mobile-compatible synthetic screen recorder using scaled-down dom-to-image-more
+ * Mobile-compatible synthetic screen recorder using scaled-down modern-screenshot
  * throttled to 6 FPS onto canvas.captureStream() compiled into a MediaRecorder Blob.
  */
 export function startSyntheticScreenRecorder(
@@ -516,11 +923,20 @@ export function startSyntheticScreenRecorder(
     if (stopped) return;
     const frameStart = performance.now();
     let frameCanvas: HTMLCanvasElement | null = null;
+    let framePrepared: PreparedCaptureViewport | null = null;
 
     try {
+      framePrepared = prepareCaptureViewport(targetEl, false);
       frameCanvas = await domToCanvas(
         targetEl,
-        buildModernScreenshotOptions(cssWidth, cssHeight, RECORDING_SCALE, false)
+        buildModernScreenshotOptions(
+          cssWidth,
+          cssHeight,
+          RECORDING_SCALE,
+          false,
+          false,
+          framePrepared.records
+        )
       );
 
       if (!stopped && frameCanvas) {
@@ -532,6 +948,10 @@ export function startSyntheticScreenRecorder(
     } catch {
       // Keep recording alive gracefully if a single frame glitches
     } finally {
+      if (framePrepared) {
+        framePrepared.cleanup();
+        framePrepared = null;
+      }
       releaseCanvasMemory(frameCanvas);
       frameCanvas = null;
     }

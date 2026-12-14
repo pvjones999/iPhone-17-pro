@@ -55,24 +55,30 @@ export function reclaimLocalStorageSpace(
       localStorage.removeItem('shopit_pending_receipt_url');
     }
 
-    // 4. Offload / trim heavy base64 uploaded photo gallery from localStorage
+    // 4. Offload heavy base64 uploaded photo gallery from localStorage -> IndexedDB (preserving ALL photos)
     const uploadedRaw = localStorage.getItem('ios_uploaded_photos');
-    if (uploadedRaw && uploadedRaw.length > 250_000 && targetKey !== 'ios_uploaded_photos') {
+    if (uploadedRaw && uploadedRaw.length > 150_000 && targetKey !== 'ios_uploaded_photos') {
       try {
         const parsed = JSON.parse(uploadedRaw);
-        if (Array.isArray(parsed)) {
-          void setHeavyItem('ios_uploaded_photos', parsed);
-          if (parsed.length > 2) {
-            const trimmed = parsed.slice(0, 2);
-            localStorage.removeItem('ios_uploaded_photos');
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          void import('./db').then(async ({ getHeavyItem }) => {
             try {
-              writeRaw('ios_uploaded_photos', JSON.stringify(trimmed));
+              const existing = (await getHeavyItem<any[]>('ios_uploaded_photos')) || [];
+              const merged = [...parsed];
+              const seen = new Set(parsed.map((p: any) => p?.id || p?.dataUrl));
+              for (const item of existing) {
+                const k = item?.id || item?.dataUrl;
+                if (k && !seen.has(k)) {
+                  merged.push(item);
+                  seen.add(k);
+                }
+              }
+              await setHeavyItem('ios_uploaded_photos', merged);
             } catch {
-              localStorage.removeItem('ios_uploaded_photos');
+              await setHeavyItem('ios_uploaded_photos', parsed);
             }
-          } else {
-            localStorage.removeItem('ios_uploaded_photos');
-          }
+          });
+          localStorage.removeItem('ios_uploaded_photos');
         }
       } catch {
         localStorage.removeItem('ios_uploaded_photos');

@@ -34,6 +34,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { saveWAMedia, getWAMediaUrl, deleteWAMedia } from '../lib/whatsappMediaDb';
+import { getHeavyItem, setHeavyItem } from '../lib/db';
 import { pushSystemNotification } from '../lib/notifications';
 import { getSimulatedTime, SIMULATED_TIME_OFFSET_EVENT } from '../lib/time';
 
@@ -359,9 +360,11 @@ const WAAvatar: React.FC<{
   textClass?: string;
 }> = ({ mediaId, name, isGroup, sizeClass = 'w-11 h-11', textClass = 'text-sm' }) => {
   const [imgUrl, setImgUrl] = useState<string | null>(null);
+  const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
+    setImgFailed(false);
     if (!mediaId) {
       setImgUrl(null);
       return;
@@ -374,13 +377,14 @@ const WAAvatar: React.FC<{
     };
   }, [mediaId]);
 
-  if (imgUrl) {
+  if (imgUrl && !imgFailed) {
     return (
       <img
         src={imgUrl}
         alt={name}
         loading="lazy"
         decoding="async"
+        onError={() => setImgFailed(true)}
         className={`${sizeClass} rounded-full object-cover shrink-0 bg-zinc-700`}
       />
     );
@@ -997,6 +1001,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
     try {
       if (activeAccountId) {
         localStorage.setItem(contactsKeyFor(activeAccountId), JSON.stringify(contacts));
+        void setHeavyItem(contactsKeyFor(activeAccountId), contacts).catch(() => {});
       }
       localStorage.setItem(LS_CONTACTS, JSON.stringify(contacts));
     } catch {}
@@ -1006,11 +1011,50 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
     try {
       if (activeAccountId) {
         localStorage.setItem(messagesKeyFor(activeAccountId), JSON.stringify(messagesMap));
+        void setHeavyItem(messagesKeyFor(activeAccountId), messagesMap).catch(() => {});
       }
       localStorage.setItem(LS_MESSAGES, JSON.stringify(messagesMap));
       localStorage.setItem(LS_WHATSAPP_CHATS, JSON.stringify(messagesMap));
     } catch {}
   }, [messagesMap, activeAccountId]);
+
+  // Self-heal contacts & messages from IndexedDB mirror if localStorage was ever cleared/evicted
+  useEffect(() => {
+    if (!activeAccountId) return;
+    let cancelled = false;
+    void Promise.all([
+      getHeavyItem<WAContact[]>(contactsKeyFor(activeAccountId)),
+      getHeavyItem<Record<string, WAMessage[]>>(messagesKeyFor(activeAccountId)),
+    ]).then(([idbContacts, idbMessages]) => {
+      if (cancelled) return;
+      if (Array.isArray(idbContacts) && idbContacts.length > 0) {
+        setContacts((prev) => {
+          if (prev.length >= idbContacts.length) return prev;
+          const existingIds = new Set(prev.map((c) => c.id));
+          const missing = idbContacts.filter((c) => c && !existingIds.has(c.id));
+          return missing.length > 0 ? [...prev, ...missing] : prev;
+        });
+      }
+      if (idbMessages && typeof idbMessages === 'object') {
+        setMessagesMap((prev) => {
+          let changed = false;
+          const merged: Record<string, WAMessage[]> = { ...prev };
+          for (const [cid, list] of Object.entries(idbMessages)) {
+            if (!Array.isArray(list) || list.length === 0) continue;
+            const cur = merged[cid] || [];
+            if (cur.length === 0) {
+              merged[cid] = list;
+              changed = true;
+            }
+          }
+          return changed ? merged : prev;
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeAccountId]);
 
   useEffect(() => {
     const syncSimTime = () => {
@@ -5846,9 +5890,13 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
       {lightboxState && lightboxState.urls[lightboxState.index] && (
         <div
           onClick={() => setLightboxState(null)}
-          className="absolute inset-0 z-[70] bg-black/95 flex flex-col items-center justify-center p-4"
+          className="absolute inset-0 z-[90] bg-black/95 flex flex-col p-4 pt-12"
         >
-          <div className="absolute top-12 inset-x-4 flex items-center justify-between">
+          {/* Top Bar (z-30 in flow so it can never be covered by the image container) */}
+          <div
+            className="relative z-30 w-full flex items-center justify-between pb-2 shrink-0"
+            onClick={(e) => e.stopPropagation()}
+          >
             {lightboxState.urls.length > 1 ? (
               <span className="px-2.5 py-1 rounded-full bg-white/15 text-white text-xs font-semibold">
                 {lightboxState.index + 1} / {lightboxState.urls.length}
@@ -5858,28 +5906,29 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
             )}
             <button
               type="button"
-              onClick={() => setLightboxState(null)}
-              className="w-9 h-9 rounded-full bg-white/15 text-white flex items-center justify-center"
+              onClick={(e) => {
+                e.stopPropagation();
+                setLightboxState(null);
+              }}
+              className="w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 active:scale-95 text-white flex items-center justify-center cursor-pointer transition"
               aria-label="Close photo viewer"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          <div
-            className="relative w-full flex-1 flex items-center justify-center"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className="relative z-10 w-full flex-1 min-h-0 flex items-center justify-center">
             {lightboxState.urls.length > 1 && lightboxState.index > 0 && (
               <button
                 type="button"
-                onClick={() =>
+                onClick={(e) => {
+                  e.stopPropagation();
                   setLightboxState((prev) =>
                     prev ? { ...prev, index: Math.max(0, prev.index - 1) } : null
-                  )
-                }
+                  );
+                }}
                 aria-label="Previous photo"
-                className="absolute left-0 z-10 w-9 h-9 rounded-full bg-white/15 text-white flex items-center justify-center active:scale-90"
+                className="absolute left-0 z-20 w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center active:scale-90 cursor-pointer"
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
@@ -5888,6 +5937,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
             <img
               src={lightboxState.urls[lightboxState.index]}
               alt={`Full view ${lightboxState.index + 1}`}
+              onClick={(e) => e.stopPropagation()}
               className="max-w-full max-h-[72vh] object-contain rounded-lg"
             />
 
@@ -5895,7 +5945,8 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
               lightboxState.index < lightboxState.urls.length - 1 && (
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={(e) => {
+                    e.stopPropagation();
                     setLightboxState((prev) =>
                       prev
                         ? {
@@ -5903,10 +5954,10 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
                             index: Math.min(prev.urls.length - 1, prev.index + 1),
                           }
                         : null
-                    )
-                  }
+                    );
+                  }}
                   aria-label="Next photo"
-                  className="absolute right-0 z-10 w-9 h-9 rounded-full bg-white/15 text-white flex items-center justify-center active:scale-90"
+                  className="absolute right-0 z-20 w-9 h-9 rounded-full bg-white/20 text-white flex items-center justify-center active:scale-90 cursor-pointer"
                 >
                   <ChevronRight className="w-5 h-5" />
                 </button>
@@ -5916,7 +5967,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
           {lightboxState.urls.length > 1 && (
             <div
               onClick={(e) => e.stopPropagation()}
-              className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-4 pt-2 no-scrollbar"
+              className="relative z-20 flex items-center justify-center gap-1.5 overflow-x-auto max-w-full pb-4 pt-2 shrink-0 no-scrollbar"
             >
               {lightboxState.urls.map((u, idx) => (
                 <button
@@ -5925,7 +5976,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
                   onClick={() =>
                     setLightboxState((prev) => (prev ? { ...prev, index: idx } : null))
                   }
-                  className={`w-11 h-11 rounded-md overflow-hidden shrink-0 border-2 transition-all ${
+                  className={`w-11 h-11 rounded-md overflow-hidden shrink-0 border-2 transition-all cursor-pointer ${
                     idx === lightboxState.index
                       ? 'border-emerald-400 scale-105'
                       : 'border-transparent opacity-60'

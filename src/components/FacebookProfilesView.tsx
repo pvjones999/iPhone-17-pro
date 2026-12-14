@@ -31,13 +31,13 @@ import {
   FacebookPage,
   FacebookUserPost,
   formatFacebookCount,
+  getPostMediaKeys,
   updateFacebookAccount,
 } from '../lib/facebook';
 import {
   getFacebookCoverPhoto,
   getFacebookPageAvatar,
   getFacebookPageCover,
-  getFacebookPostMedia,
   saveFacebookCoverPhoto,
   saveFacebookPageAvatar,
   saveFacebookPageCover,
@@ -45,6 +45,7 @@ import {
 } from '../lib/facebookDb';
 import { FacebookCreatorProfileData } from '../lib/facebookFeedEngine';
 import { MessengerPeerTarget } from './FacebookMessengerOverlay';
+import { FbMultiPhotoGrid } from './FbMultiPhotoGrid';
 
 const VerifiedTick: React.FC = () => (
   <svg viewBox="0 0 20 20" className="w-4 h-4 shrink-0 inline-block ml-1">
@@ -52,21 +53,6 @@ const VerifiedTick: React.FC = () => (
     <path d="M8.5 13.6L5.3 10.4L6.6 9.1L8.5 11L13.4 6.1L14.7 7.4L8.5 13.6Z" fill="#FFFFFF" />
   </svg>
 );
-
-const PostMediaThumb: React.FC<{ mediaKey: string }> = ({ mediaKey }) => {
-  const [src, setSrc] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    void getFacebookPostMedia(mediaKey).then((u) => {
-      if (active) setSrc(u);
-    });
-    return () => {
-      active = false;
-    };
-  }, [mediaKey]);
-  if (!src) return null;
-  return <img src={src} alt="Post" className="w-full max-h-[280px] object-cover bg-black" />;
-};
 
 // ============================================================================
 // 1. CREATOR / FRIEND PROFILE VIEW (Matches User Screenshots 2 & 10)
@@ -712,7 +698,13 @@ export const FacebookOwnProfileView: React.FC<OwnProfileViewProps> = ({
               {post.text && (
                 <p className="px-3 pb-2.5 text-[14px] whitespace-pre-line">{post.text}</p>
               )}
-              {post.mediaKey && <PostMediaThumb mediaKey={post.mediaKey} />}
+              {getPostMediaKeys(post).length > 0 && (
+                <FbMultiPhotoGrid
+                  mediaKeys={getPostMediaKeys(post)}
+                  source="post"
+                  variant="post"
+                />
+              )}
               {post.musicTrack && (
                 <div className="mx-3 mb-3 p-2.5 rounded-xl bg-gradient-to-r from-[#1877F2] to-indigo-700 text-white flex items-center gap-2.5">
                   <Music className="w-5 h-5 shrink-0" />
@@ -993,7 +985,7 @@ export const FacebookPageDetailView: React.FC<FacebookPageDetailViewProps> = ({
 
   const initialLetter = (page.name.trim()[0] || 'P').toUpperCase();
   const visiblePosts = pagePosts.filter((p) => {
-    if (subTab === 'photos') return Boolean(p.mediaKey);
+    if (subTab === 'photos') return getPostMediaKeys(p).length > 0;
     if (subTab === 'reels') return Boolean(p.musicTrack);
     return true;
   });
@@ -1295,7 +1287,7 @@ export const FacebookPageDetailView: React.FC<FacebookPageDetailViewProps> = ({
                 </div>
               </div>
 
-              {post.bgGradient && !post.mediaKey && !post.musicTrack ? (
+              {post.bgGradient && getPostMediaKeys(post).length === 0 && !post.musicTrack ? (
                 <div
                   className="w-full min-h-[160px] rounded-xl flex items-center justify-center p-5 text-center text-white text-[18px] font-bold"
                   style={{ background: post.bgGradient }}
@@ -1318,7 +1310,14 @@ export const FacebookPageDetailView: React.FC<FacebookPageDetailViewProps> = ({
                 </div>
               )}
 
-              {post.mediaKey && <PostMediaThumb mediaKey={post.mediaKey} />}
+              {getPostMediaKeys(post).length > 0 && (
+                <FbMultiPhotoGrid
+                  mediaKeys={getPostMediaKeys(post)}
+                  source="post"
+                  variant="post"
+                  rounded
+                />
+              )}
 
               <div className={`pt-2 border-t flex items-center justify-between text-[12px] ${hairline} ${mutedText}`}>
                 <span className="flex items-center gap-1">

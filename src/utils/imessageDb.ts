@@ -34,10 +34,13 @@ export interface IMessageItem {
   createdAt: number;
 }
 
+import { requestDevicePersistentStorage } from '../lib/permanentPhotoVault';
+
 const DB_NAME = 'iMessageDB_v2';
 const DB_VERSION = 1;
 
 export const openDB = (): Promise<IDBDatabase> => {
+  requestDevicePersistentStorage();
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
 
@@ -81,9 +84,9 @@ export const saveStoredAccount = async (account: IMessageAccount): Promise<void>
   return new Promise((resolve, reject) => {
     const tx = db.transaction('account', 'readwrite');
     const store = tx.objectStore('account');
-    const req = store.put(account);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
+    store.put(account);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
   });
 };
 
@@ -157,9 +160,9 @@ export const addStoredContact = async (contact: IMessageContact): Promise<void> 
   return new Promise((resolve, reject) => {
     const tx = db.transaction('contacts', 'readwrite');
     const store = tx.objectStore('contacts');
-    const req = store.put(contact);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
+    store.put(contact);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
   });
 };
 
@@ -252,9 +255,9 @@ export const saveStoredMessage = async (message: IMessageItem): Promise<void> =>
   return new Promise((resolve, reject) => {
     const tx = db.transaction('threads', 'readwrite');
     const store = tx.objectStore('threads');
-    const req = store.put(message);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
+    store.put(message);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
   });
 };
 

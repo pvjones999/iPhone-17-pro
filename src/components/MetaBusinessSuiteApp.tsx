@@ -44,6 +44,7 @@ import {
   FacebookPostMusicTrack,
   FacebookUserPost,
   FB_STATE_EVENT,
+  getPostMediaKeys,
   readFacebookAccounts,
   saveFacebookUserPost,
   updateFacebookAccount,
@@ -52,8 +53,10 @@ import {
   getFacebookPageAvatar,
   getFacebookPostMedia,
   getFacebookProfilePicture,
+  saveFacebookChatMedia,
   saveFacebookPostMedia,
 } from '../lib/facebookDb';
+import { FbMultiPhotoGrid } from './FbMultiPhotoGrid';
 import {
   META_AUDIENCE_COUNTRIES,
   computeEstimatedAudienceRange,
@@ -243,8 +246,9 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
   // Composer Modal State
   const [composerText, setComposerText] = useState('');
   const [composerBgId, setComposerBgId] = useState('none');
-  const [composerPhotoFile, setComposerPhotoFile] = useState<File | null>(null);
-  const [composerPhotoPreview, setComposerPhotoPreview] = useState<string | null>(null);
+  const [composerPhotos, setComposerPhotos] = useState<
+    Array<{ id: string; file: File; previewUrl: string }>
+  >([]);
   const [composerMusic, setComposerMusic] = useState<FacebookPostMusicTrack | null>(null);
   const [showMusicPicker, setShowMusicPicker] = useState(false);
   const [musicSearch, setMusicSearch] = useState('');
@@ -272,6 +276,11 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
   // Inbox Chat State
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [chatInput, setChatInput] = useState('');
+  const [chatStagedPhotos, setChatStagedPhotos] = useState<
+    Array<{ id: string; file: File; previewUrl: string }>
+  >([]);
+  const [isSendingChatMedia, setIsSendingChatMedia] = useState(false);
+  const chatPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const [spoofMode, setSpoofMode] = useState(false);
   const [spoofSender, setSpoofSender] = useState<'page' | 'lead'>('lead');
   const [activeMsgActionId, setActiveMsgActionId] = useState<string | null>(null);
@@ -375,7 +384,7 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
     let cancelled = false;
     const keys = new Set<string>();
     posts.forEach((p) => {
-      if (p.mediaKey) keys.add(p.mediaKey);
+      getPostMediaKeys(p).forEach((k) => keys.add(k));
     });
     ads.forEach((a) => {
       if (a.postMediaKey) keys.add(a.postMediaKey);
@@ -578,33 +587,70 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
     reloadSuiteData();
   };
 
-  const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setComposerPhotoFile(file);
+  const readFilesToPhotoItems = (
+    files: FileList | null
+  ): Promise<Array<{ id: string; file: File; previewUrl: string }>> => {
+    if (!files || files.length === 0) return Promise.resolve([]);
+    const list = Array.from(files).filter((f) => f.type.startsWith('image/')).slice(0, 12);
+    return Promise.all(
+      list.map(
+        (file) =>
+          new Promise<{ id: string; file: File; previewUrl: string }>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+              resolve({
+                id: `mphoto_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                file,
+                previewUrl: typeof reader.result === 'string' ? reader.result : '',
+              });
+            };
+            reader.onerror = () => {
+              resolve({
+                id: `mphoto_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                file,
+                previewUrl: '',
+              });
+            };
+            reader.readAsDataURL(file);
+          })
+      )
+    ).then((items) => items.filter((i) => Boolean(i.previewUrl)));
+  };
+
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const items = await readFilesToPhotoItems(e.target.files);
+    e.target.value = '';
+    if (items.length === 0) return;
+    setComposerPhotos((prev) => [...prev, ...items].slice(0, 12));
     setComposerBgId('none');
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setComposerPhotoPreview(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+  };
+
+  const handleChatPhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const items = await readFilesToPhotoItems(e.target.files);
+    e.target.value = '';
+    if (items.length === 0) return;
+    setChatStagedPhotos((prev) => [...prev, ...items].slice(0, 12));
   };
 
   const handlePublishPost = async () => {
     if (!activeAccount || isPublishingPost) return;
     const text = composerText.trim();
-    if (!text && !composerPhotoFile && !composerMusic) return;
+    if (!text && composerPhotos.length === 0 && !composerMusic) return;
 
     setIsPublishingPost(true);
     try {
-      let mediaKey: string | undefined;
-      if (composerPhotoFile) {
-        mediaKey = `${activeAccount.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-        const savedDataUrl = await saveFacebookPostMedia(mediaKey, composerPhotoFile);
-        setPostMediaMap((prev) => ({ ...prev, [mediaKey!]: savedDataUrl }));
+      const mediaKeys: string[] = [];
+      const newlySavedMap: Record<string, string> = {};
+      for (let i = 0; i < composerPhotos.length; i++) {
+        const key = `${activeAccount.id}_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`;
+        const savedDataUrl = await saveFacebookPostMedia(key, composerPhotos[i].file);
+        mediaKeys.push(key);
+        newlySavedMap[key] = savedDataUrl;
       }
+      if (Object.keys(newlySavedMap).length > 0) {
+        setPostMediaMap((prev) => ({ ...prev, ...newlySavedMap }));
+      }
+      const mediaKey = mediaKeys[0];
       const preset = POST_BG_PRESETS.find((p) => p.id === composerBgId);
       const newPost: FacebookUserPost = {
         id: `fb_upost_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -612,8 +658,9 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
         authorName: identityName,
         pageId: activePage?.id,
         text,
-        bgGradient: !mediaKey ? preset?.gradient : undefined,
+        bgGradient: mediaKeys.length === 0 ? preset?.gradient : undefined,
         mediaKey,
+        ...(mediaKeys.length > 0 ? { mediaKeys } : {}),
         musicTrack: composerMusic || undefined,
         createdAt: getSimulatedTime(),
         likes: 0,
@@ -624,8 +671,7 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
       saveFacebookUserPost(newPost);
       setComposerText('');
       setComposerBgId('none');
-      setComposerPhotoFile(null);
-      setComposerPhotoPreview(null);
+      setComposerPhotos([]);
       setComposerMusic(null);
       setShowComposer(false);
       setActiveTab('content');
@@ -690,13 +736,32 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
     addLog?.(`Meta Business Suite: Boosted post (${boostGoal}, ${audienceCountry}, ₦${res.ad.dailyBudgetNGN.toLocaleString()}/day)`);
   };
 
-  const handleSendChatMessage = () => {
-    if (!selectedThread || !chatInput.trim()) return;
-    const sender: 'lead' | 'page' = spoofMode ? spoofSender : 'page';
+  const handleSendChatMessage = async () => {
+    if (!selectedThread || isSendingChatMedia) return;
     const text = chatInput.trim();
-    addMetaInboxMessage(selectedThread.id, sender, text);
-    setChatInput('');
-    reloadSuiteData();
+    if (!text && chatStagedPhotos.length === 0) return;
+
+    setIsSendingChatMedia(true);
+    try {
+      const mediaKeys: string[] = [];
+      for (let i = 0; i < chatStagedPhotos.length; i++) {
+        const key = `mbs_chat_${selectedThread.id}_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`;
+        await saveFacebookChatMedia(key, chatStagedPhotos[i].file);
+        mediaKeys.push(key);
+      }
+      const sender: 'lead' | 'page' = spoofMode ? spoofSender : 'page';
+      addMetaInboxMessage(
+        selectedThread.id,
+        sender,
+        text,
+        mediaKeys.length > 0 ? mediaKeys : undefined
+      );
+      setChatInput('');
+      setChatStagedPhotos([]);
+      reloadSuiteData();
+    } finally {
+      setIsSendingChatMedia(false);
+    }
   };
 
   const handleTriggerSpoofReply = () => {
@@ -1859,11 +1924,12 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
         </div>
 
         {/* Messages */}
-        <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2.5 bg-[#F8FAFC]">
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-2.5 bg-[#F8FAFC]">
           {selectedThread.messages.map((m) => {
             const isPage = m.sender === 'page';
             const isEditing = editingMsgId === m.id;
             const showActions = activeMsgActionId === m.id;
+            const hasMedia = Array.isArray(m.mediaKeys) && m.mediaKeys.length > 0;
             return (
               <div key={m.id} className={`flex flex-col ${isPage ? 'items-end' : 'items-start'}`}>
                 {isEditing ? (
@@ -1893,17 +1959,33 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <button
+                  <div
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setActiveMsgActionId((prev) => (prev === m.id ? null : m.id))}
-                    className={`max-w-[82%] text-left px-3 py-2 rounded-2xl text-[12px] leading-snug shadow-xs cursor-pointer ${
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        setActiveMsgActionId((prev) => (prev === m.id ? null : m.id));
+                      }
+                    }}
+                    className={`max-w-[82%] text-left rounded-2xl text-[12px] leading-snug shadow-xs cursor-pointer ${
+                      hasMedia && !m.text
+                        ? 'p-1.5'
+                        : 'px-3 py-2'
+                    } ${
                       isPage
                         ? 'bg-[#1877F2] text-white rounded-br-sm'
                         : 'bg-white text-slate-900 border border-slate-200/80 rounded-bl-sm'
                     }`}
                   >
-                    <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                    {hasMedia && (
+                      <div className={m.text ? 'mb-1.5' : ''}>
+                        <FbMultiPhotoGrid mediaKeys={m.mediaKeys!} source="chat" variant="chat" />
+                      </div>
+                    )}
+                    {m.text && <p className="whitespace-pre-wrap break-words">{m.text}</p>}
                     <p
-                      className={`text-[9px] mt-1 ${
+                      className={`text-[9px] mt-1 ${hasMedia && !m.text ? 'px-1.5 pb-0.5' : ''} ${
                         isPage ? 'text-blue-100' : 'text-slate-400'
                       }`}
                     >
@@ -1913,7 +1995,7 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                       })}
                       {m.edited ? ' · edited' : ''}
                     </p>
-                  </button>
+                  </div>
                 )}
 
                 {showActions && !isEditing && (
@@ -1945,8 +2027,8 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
           <div ref={chatEndRef} />
         </div>
 
-        {/* Spoof Toolbar + Input */}
-        <div className="p-2.5 bg-white border-t border-slate-200 space-y-2 shrink-0">
+        {/* Spoof Toolbar + Multi-Photo Preview + Input */}
+        <div className="p-2.5 pb-6 bg-white border-t border-slate-200 space-y-2 shrink-0">
           {spoofMode && (
             <div className="flex items-center justify-between gap-2 bg-purple-50 border border-purple-200 rounded-xl px-2.5 py-1.5">
               <div className="flex items-center gap-1">
@@ -1980,26 +2062,92 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
             </div>
           )}
 
-          <div className="flex items-center gap-2">
+          {chatStagedPhotos.length > 0 && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-[10.5px] font-semibold text-slate-500">
+                  {chatStagedPhotos.length} photo{chatStagedPhotos.length > 1 ? 's' : ''} selected
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setChatStagedPhotos([])}
+                  className="text-[10.5px] font-semibold text-rose-500 cursor-pointer"
+                >
+                  Clear all
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {chatStagedPhotos.map((item) => (
+                  <div
+                    key={item.id}
+                    className="relative w-12 h-12 rounded-xl overflow-hidden border border-slate-200 shrink-0"
+                  >
+                    <img src={item.previewUrl} alt="" className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setChatStagedPhotos((prev) => prev.filter((p) => p.id !== item.id))
+                      }
+                      className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer"
+                      aria-label="Remove photo"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  </div>
+                ))}
+                {chatStagedPhotos.length < 12 && (
+                  <button
+                    type="button"
+                    onClick={() => chatPhotoInputRef.current?.click()}
+                    className="w-12 h-12 rounded-xl border-2 border-dashed border-slate-300 text-slate-500 hover:bg-slate-50 flex items-center justify-center shrink-0 cursor-pointer"
+                    aria-label="Add more photos"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center gap-1.5">
+            <input
+              ref={chatPhotoInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={handleChatPhotoSelect}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => chatPhotoInputRef.current?.click()}
+              className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-[#1877F2] flex items-center justify-center shrink-0 cursor-pointer"
+              aria-label="Attach photos"
+              title="Send one or more photos"
+            >
+              <ImageIcon className="w-4 h-4" />
+            </button>
             <input
               type="text"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') handleSendChatMessage();
+                if (e.key === 'Enter') void handleSendChatMessage();
               }}
               placeholder={
-                spoofMode && spoofSender === 'lead'
-                  ? `Type spoof message as ${selectedThread.leadName}...`
-                  : `Reply as ${identityName}...`
+                chatStagedPhotos.length > 0
+                  ? 'Add a caption (optional)...'
+                  : spoofMode && spoofSender === 'lead'
+                    ? `Type spoof message as ${selectedThread.leadName}...`
+                    : `Reply as ${identityName}...`
               }
-              className="flex-1 bg-slate-100 rounded-full px-3.5 py-2 text-[12px] text-slate-900 placeholder:text-slate-400 outline-none"
+              className="flex-1 min-w-0 bg-slate-100 rounded-full px-3.5 py-2 text-[12px] text-slate-900 placeholder:text-slate-400 outline-none"
             />
             <button
-              onClick={handleSendChatMessage}
-              disabled={!chatInput.trim()}
+              onClick={() => void handleSendChatMessage()}
+              disabled={isSendingChatMedia || (!chatInput.trim() && chatStagedPhotos.length === 0)}
               className={`w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 transition cursor-pointer ${
-                chatInput.trim()
+                !isSendingChatMedia && (chatInput.trim() || chatStagedPhotos.length > 0)
                   ? spoofMode && spoofSender === 'lead'
                     ? 'bg-purple-600'
                     : 'bg-[#1877F2]'
@@ -2301,7 +2449,7 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
               </div>
             ) : (
               posts.map((post) => {
-                const photo = post.mediaKey ? postMediaMap[post.mediaKey] : null;
+                const postMediaKeys = getPostMediaKeys(post);
                 const activeAdForPost = ads.find((a) => a.postId === post.id);
                 return (
                   <div
@@ -2339,7 +2487,7 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                     </div>
 
                     {/* Body */}
-                    {post.bgGradient && !photo ? (
+                    {post.bgGradient && postMediaKeys.length === 0 ? (
                       <div
                         className="px-5 py-10 text-center text-white font-bold text-[15px] leading-snug"
                         style={{ background: post.bgGradient }}
@@ -2353,12 +2501,8 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                             {post.text}
                           </p>
                         )}
-                        {photo && (
-                          <img
-                            src={photo}
-                            alt=""
-                            className="w-full max-h-64 object-cover bg-slate-100"
-                          />
+                        {postMediaKeys.length > 0 && (
+                          <FbMultiPhotoGrid mediaKeys={postMediaKeys} source="post" variant="post" />
                         )}
                       </>
                     )}
@@ -2507,7 +2651,17 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                             t.unreadCount > 0 ? 'font-semibold text-slate-900' : 'text-slate-500'
                           }`}
                         >
-                          {lastMsg ? `${lastMsg.sender === 'page' ? 'You: ' : ''}${lastMsg.text}` : 'No messages'}
+                          {lastMsg
+                            ? `${lastMsg.sender === 'page' ? 'You: ' : ''}${
+                                lastMsg.text
+                                  ? lastMsg.mediaKeys && lastMsg.mediaKeys.length > 0
+                                    ? `📷 ${lastMsg.text}`
+                                    : lastMsg.text
+                                  : lastMsg.mediaKeys && lastMsg.mediaKeys.length > 1
+                                    ? `Sent ${lastMsg.mediaKeys.length} photos`
+                                    : 'Sent a photo'
+                              }`
+                            : 'No messages'}
                         </p>
                       </div>
                     </button>
@@ -2886,9 +3040,12 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
             <h3 className="text-[14px] font-bold text-slate-900">Create Post</h3>
             <button
               onClick={handlePublishPost}
-              disabled={isPublishingPost || (!composerText.trim() && !composerPhotoFile && !composerMusic)}
+              disabled={
+                isPublishingPost ||
+                (!composerText.trim() && composerPhotos.length === 0 && !composerMusic)
+              }
               className={`px-3.5 py-1.5 rounded-lg text-[12px] font-bold transition cursor-pointer ${
-                composerText.trim() || composerPhotoFile || composerMusic
+                composerText.trim() || composerPhotos.length > 0 || composerMusic
                   ? 'bg-[#1877F2] text-white'
                   : 'bg-slate-200 text-slate-400 cursor-not-allowed'
               }`}
@@ -2960,7 +3117,7 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
               </div>
 
               {/* Post Input */}
-              {composerBgId !== 'none' && !composerPhotoPreview ? (
+              {composerBgId !== 'none' && composerPhotos.length === 0 ? (
                 <div
                   className="rounded-2xl p-6 min-h-[160px] flex items-center justify-center"
                   style={{
@@ -2985,19 +3142,62 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                 />
               )}
 
-              {/* Photo Preview */}
-              {composerPhotoPreview && (
-                <div className="relative rounded-2xl overflow-hidden border border-slate-200">
-                  <img src={composerPhotoPreview} alt="" className="w-full max-h-60 object-cover" />
-                  <button
-                    onClick={() => {
-                      setComposerPhotoFile(null);
-                      setComposerPhotoPreview(null);
-                    }}
-                    className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
+              {/* Multi-Photo Preview Grid */}
+              {composerPhotos.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-600">
+                      {composerPhotos.length} photo{composerPhotos.length > 1 ? 's' : ''} attached
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {composerPhotos.length < 12 && (
+                        <button
+                          type="button"
+                          onClick={() => photoInputRef.current?.click()}
+                          className="text-[11px] font-bold text-[#1877F2] flex items-center gap-0.5 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Add more
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setComposerPhotos([])}
+                        className="text-[11px] font-semibold text-rose-500 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                  <div
+                    className={`grid gap-1.5 ${
+                      composerPhotos.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
+                    }`}
                   >
-                    <X className="w-4 h-4" />
-                  </button>
+                    {composerPhotos.map((item) => (
+                      <div
+                        key={item.id}
+                        className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100"
+                      >
+                        <img
+                          src={item.previewUrl}
+                          alt=""
+                          className={`w-full object-cover ${
+                            composerPhotos.length === 1 ? 'max-h-60' : 'h-32'
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setComposerPhotos((prev) => prev.filter((p) => p.id !== item.id))
+                          }
+                          className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
+                          aria-label="Remove photo"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -3027,7 +3227,7 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
               )}
 
               {/* Background Color Strip */}
-              {!composerPhotoPreview && (
+              {composerPhotos.length === 0 && (
                 <div className="flex items-center gap-2 overflow-x-auto pb-1">
                   {POST_BG_PRESETS.map((bg) => (
                     <button
@@ -3051,6 +3251,7 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                   ref={photoInputRef}
                   type="file"
                   accept="image/*"
+                  multiple
                   onChange={handlePhotoSelect}
                   className="hidden"
                 />
@@ -3059,7 +3260,7 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                   className="py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 text-[12px] font-bold flex items-center justify-center gap-2 hover:bg-slate-100 cursor-pointer"
                 >
                   <ImageIcon className="w-4 h-4 text-emerald-600" />
-                  Photo
+                  {composerPhotos.length > 0 ? `Photos (${composerPhotos.length})` : 'Photos'}
                 </button>
                 <button
                   onClick={() => setShowMusicPicker(true)}

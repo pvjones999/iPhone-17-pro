@@ -3,37 +3,57 @@
 // and Cache API redundant mirror so uploaded photos (Garage, Polanco Motors, Shopit, etc.)
 // remain permanently stored unless explicitly deleted by the user.
 
+import {
+  deleteVaultMedia,
+  getVaultMedia,
+  requestDevicePersistentStorage,
+  saveVaultMedia,
+} from './permanentPhotoVault';
+
 const DB_NAME = 'PolynationalLifestyleDB';
 const DB_VERSION = 1;
 const STORE_NAME = 'heavy_store';
 const PHOTO_CACHE_NAME = 'permanent_photo_vault_v1';
 
 let dbPromise: Promise<IDBDatabase> | null = null;
-let persistRequested = false;
 
 export function requestPersistentStorage(): void {
-  if (persistRequested || typeof navigator === 'undefined') return;
-  persistRequested = true;
-  try {
-    if (navigator.storage && typeof navigator.storage.persist === 'function') {
-      void navigator.storage.persist().catch(() => {});
-    }
-  } catch {
-    // ignore
-  }
+  requestDevicePersistentStorage();
 }
 
 function shouldMirrorInCache(key: string): boolean {
+  const k = key.toLowerCase();
   return (
-    key.startsWith('polanco_') ||
-    key.startsWith('garage_') ||
-    key.startsWith('shopit_') ||
-    key.startsWith('ios_uploaded_photos') ||
-    key.startsWith('systemWallpaper') ||
-    key.startsWith('meta_') ||
-    key.includes('image') ||
-    key.includes('photo')
+    k.startsWith('polanco_') ||
+    k.startsWith('garage_') ||
+    k.startsWith('shopit_') ||
+    k.startsWith('ios_uploaded_photos') ||
+    k.startsWith('ios_photos') ||
+    k.startsWith('ios_contacts') ||
+    k.startsWith('systemwallpaper') ||
+    k.startsWith('icloud_avatar_') ||
+    k.startsWith('global_shared_') ||
+    k.startsWith('meta_') ||
+    k.startsWith('lifestyle_') ||
+    k.startsWith('wa_') ||
+    k.includes('image') ||
+    k.includes('photo') ||
+    k.includes('avatar')
   );
+}
+
+function containsRawBlob(value: unknown, depth = 0): boolean {
+  if (depth > 3 || !value) return false;
+  if (typeof Blob !== 'undefined' && value instanceof Blob) return true;
+  if (Array.isArray(value)) {
+    return value.some((item) => containsRawBlob(item, depth + 1));
+  }
+  if (typeof value === 'object') {
+    return Object.values(value as Record<string, unknown>).some((v) =>
+      containsRawBlob(v, depth + 1)
+    );
+  }
+  return false;
 }
 
 function cacheUrlForKey(key: string): string {
@@ -42,21 +62,43 @@ function cacheUrlForKey(key: string): string {
 
 async function mirrorWriteToCache(key: string, value: unknown): Promise<void> {
   if (!shouldMirrorInCache(key)) return;
-  if (typeof caches === 'undefined') return;
+  // Never JSON-stringify raw Blob instances (JSON.stringify turns Blob into {})
+  if (containsRawBlob(value)) return;
   try {
-    const cache = await caches.open(PHOTO_CACHE_NAME);
     const payload = JSON.stringify({ v: value, savedAt: Date.now() });
-    await cache.put(
-      cacheUrlForKey(key),
-      new Response(payload, { headers: { 'Content-Type': 'application/json' } })
-    );
+    await Promise.allSettled([
+      saveVaultMedia(`heavy:${key}`, payload),
+      typeof caches !== 'undefined'
+        ? caches
+            .open(PHOTO_CACHE_NAME)
+            .then((cache) =>
+              cache.put(
+                cacheUrlForKey(key),
+                new Response(payload, { headers: { 'Content-Type': 'application/json' } })
+              )
+            )
+        : Promise.resolve(),
+    ]);
   } catch {
-    // Cache API unavailable or quota limited; IndexedDB remains primary
+    // Cache/Vault unavailable or quota limited; IndexedDB remains primary
   }
 }
 
 async function mirrorReadFromCache<T = any>(key: string): Promise<T | null> {
   if (!shouldMirrorInCache(key)) return null;
+
+  // 1. Try Unified Permanent Vault (Vault IDB -> Cache API -> OPFS)
+  try {
+    const rawVault = await getVaultMedia(`heavy:${key}`);
+    if (rawVault) {
+      const parsed = JSON.parse(rawVault);
+      if (parsed && parsed.v !== undefined) return parsed.v as T;
+    }
+  } catch {
+    // fall through to legacy cache
+  }
+
+  // 2. Fallback to legacy local Cache API mirror
   if (typeof caches === 'undefined') return null;
   try {
     const cache = await caches.open(PHOTO_CACHE_NAME);
@@ -70,13 +112,14 @@ async function mirrorReadFromCache<T = any>(key: string): Promise<T | null> {
 }
 
 async function mirrorDeleteFromCache(key: string): Promise<void> {
-  if (typeof caches === 'undefined') return;
-  try {
-    const cache = await caches.open(PHOTO_CACHE_NAME);
-    await cache.delete(cacheUrlForKey(key));
-  } catch {
-    // ignore
-  }
+  await Promise.allSettled([
+    deleteVaultMedia(`heavy:${key}`),
+    typeof caches !== 'undefined'
+      ? caches
+          .open(PHOTO_CACHE_NAME)
+          .then((cache) => cache.delete(cacheUrlForKey(key)))
+      : Promise.resolve(),
+  ]);
 }
 
 function openDB(): Promise<IDBDatabase> {
@@ -145,7 +188,7 @@ export async function getHeavyItem<T = any>(key: string): Promise<T | null> {
     console.error(`[IndexedDB] Error getting item '${key}':`, error);
   }
 
-  // Automatic self-healing recovery from permanent Cache API mirror if IndexedDB was cleared
+  // Automatic self-healing recovery from permanent Vault / Cache API mirror if IndexedDB was cleared
   const cachedValue = await mirrorReadFromCache<T>(key);
   if (cachedValue !== null && cachedValue !== undefined) {
     void setHeavyItem(key, cachedValue).catch(() => {});
@@ -170,10 +213,10 @@ export async function setHeavyItem<T = any>(key: string, value: T): Promise<void
     });
   } catch (err) {
     dbPromise = null;
-    throw err;
-  } finally {
     await mirrorWriteToCache(key, value);
+    throw err;
   }
+  await mirrorWriteToCache(key, value);
 }
 
 export async function removeHeavyItem(key: string): Promise<void> {

@@ -166,6 +166,7 @@ export interface FacebookUserPost {
   text: string;
   bgGradient?: string;
   mediaKey?: string;
+  mediaKeys?: string[];
   musicTrack?: FacebookPostMusicTrack;
   createdAt: number;
   likes: number;
@@ -179,10 +180,18 @@ export interface FacebookUserPost {
   shares: number;
 }
 
+export function getPostMediaKeys(post: Pick<FacebookUserPost, 'mediaKey' | 'mediaKeys'>): string[] {
+  if (Array.isArray(post.mediaKeys) && post.mediaKeys.length > 0) {
+    return post.mediaKeys.filter((k): k is string => typeof k === 'string' && k.length > 0);
+  }
+  return post.mediaKey ? [post.mediaKey] : [];
+}
+
 export interface FacebookMessengerMessage {
   id: string;
   sender: 'user' | 'peer';
   text: string;
+  mediaKeys?: string[];
   timestamp: number;
   timeLabel: string;
   seen: boolean;
@@ -1354,7 +1363,7 @@ export function appendMessengerMessage(
   },
   sender: 'user' | 'peer',
   text: string,
-  options?: { markUnread?: boolean }
+  options?: { markUnread?: boolean; mediaKeys?: string[] }
 ): FacebookMessengerThread {
   const nowSim = getSimulatedTime();
   const timeLabel = new Date(nowSim).toLocaleTimeString([], {
@@ -1363,11 +1372,16 @@ export function appendMessengerMessage(
   });
   const all = readAllMessengerThreads();
   const idx = all.findIndex((t) => t.accountId === accountId && t.peerId === peer.peerId);
+  const validMediaKeys =
+    Array.isArray(options?.mediaKeys) && options!.mediaKeys.length > 0
+      ? options!.mediaKeys.filter((k) => typeof k === 'string' && k.length > 0)
+      : undefined;
 
   const msg: FacebookMessengerMessage = {
     id: `fb_msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     sender,
     text: text.trim(),
+    ...(validMediaKeys ? { mediaKeys: validMediaKeys } : {}),
     timestamp: nowSim,
     timeLabel,
     seen: sender === 'peer',
@@ -1491,6 +1505,7 @@ export async function deleteFacebookAccountPermanently(accountId: string): Promi
 
   // Purge posts authored by this account and gather mediaKeys
   const postMediaKeys: string[] = [];
+  const chatMediaKeys: string[] = [];
   try {
     const rawPosts = localStorage.getItem(FB_USER_POSTS_KEY);
     if (rawPosts) {
@@ -1499,6 +1514,7 @@ export async function deleteFacebookAccountPermanently(accountId: string): Promi
         const kept = parsed.filter((p: FacebookUserPost) => {
           if (p && p.accountId === accountId) {
             if (p.mediaKey) postMediaKeys.push(p.mediaKey);
+            if (Array.isArray(p.mediaKeys)) postMediaKeys.push(...p.mediaKeys);
             return false;
           }
           return true;
@@ -1513,7 +1529,15 @@ export async function deleteFacebookAccountPermanently(accountId: string): Promi
   // Purge Messenger threads for this account
   try {
     const allThreads = readAllMessengerThreads();
-    const keptThreads = allThreads.filter((t) => t.accountId !== accountId);
+    const keptThreads = allThreads.filter((t) => {
+      if (t.accountId === accountId) {
+        t.messages.forEach((m) => {
+          if (Array.isArray(m.mediaKeys)) chatMediaKeys.push(...m.mediaKeys);
+        });
+        return false;
+      }
+      return true;
+    });
     writeAllMessengerThreads(keptThreads);
   } catch {
     // ignore
@@ -1530,7 +1554,7 @@ export async function deleteFacebookAccountPermanently(accountId: string): Promi
 
   // Purge IndexedDB photos for this account & its pages
   const pageIds = target ? target.pages.map((p) => p.id) : [];
-  await deleteFacebookAccountMedia(accountId, pageIds, postMediaKeys);
+  await deleteFacebookAccountMedia(accountId, pageIds, postMediaKeys, chatMediaKeys);
   window.dispatchEvent(new Event(FB_STATE_EVENT));
 }
 

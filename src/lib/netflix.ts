@@ -75,7 +75,8 @@ export interface NetflixPhotoRecord {
   category: string;
   duration: string;
   downloadedAt: number;
-  blob: Blob;
+  blob?: Blob;
+  dataUrl?: string;
 }
 
 const POSTER_PALETTES: [string, string, string][] = [
@@ -761,18 +762,9 @@ export async function generateAndSaveNetflixPosterToPhotos(
     height - 42
   );
 
-  const blob: Blob = await new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (result) => {
-        canvas.width = 0;
-        canvas.height = 0;
-        if (result) resolve(result);
-        else reject(new Error('Failed to export poster canvas to Blob'));
-      },
-      'image/jpeg',
-      0.86
-    );
-  });
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+  canvas.width = 0;
+  canvas.height = 0;
 
   const record: NetflixPhotoRecord = {
     id: `nf_photo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -781,7 +773,7 @@ export async function generateAndSaveNetflixPosterToPhotos(
     category: movie.category,
     duration: movie.duration,
     downloadedAt: getSimulatedTime(),
-    blob,
+    dataUrl,
   };
 
   const existing = await readNetflixDownloadedPhotos();

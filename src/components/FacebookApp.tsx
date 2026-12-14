@@ -63,6 +63,7 @@ import {
   generateFiveDigitVerificationCode,
   getActiveFacebookAccount,
   getFacebookCurrentRegion,
+  getPostMediaKeys,
   getSimulatorGmailAddress,
   readFacebookAccounts,
   readFacebookTheme,
@@ -81,7 +82,6 @@ import {
 } from '../lib/facebook';
 import {
   getFacebookPageAvatar,
-  getFacebookPostMedia,
   getFacebookProfilePicture,
   saveFacebookPostMedia,
   saveFacebookProfilePicture,
@@ -110,6 +110,7 @@ import { getActiveVpnTierSpec, VPN_SUBSCRIPTION_EVENT } from '../lib/vpnSubscrip
 import { INITIAL_SONGS } from '../data';
 import { FacebookMessengerOverlay, MessengerPeerTarget } from './FacebookMessengerOverlay';
 import { FacebookPageWizard } from './FacebookPageWizard';
+import { FbMultiPhotoGrid } from './FbMultiPhotoGrid';
 import {
   FacebookCreatorProfileView,
   FacebookOwnProfileView,
@@ -285,29 +286,36 @@ const ReactionBadges: React.FC<{ types: Array<'like' | 'love' | 'haha' | 'wow'> 
   </div>
 );
 
-// Async loader for user-uploaded post photos stored in IndexedDB
-const UserPostMediaImage: React.FC<{ mediaKey: string }> = ({ mediaKey }) => {
-  const [src, setSrc] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    void getFacebookPostMedia(mediaKey).then((url) => {
-      if (active) setSrc(url);
-    });
-    return () => {
-      active = false;
-    };
-  }, [mediaKey]);
-
-  if (!src) return null;
-  return (
-    <img
-      src={src}
-      alt="Uploaded post media"
-      className="w-full max-h-[340px] object-cover bg-black"
-    />
-  );
-};
+// Helper to read one or multiple selected image files into stable Data URL previews
+function readSelectedComposerFiles(
+  files: FileList | null
+): Promise<Array<{ id: string; file: File; previewUrl: string }>> {
+  if (!files || files.length === 0) return Promise.resolve([]);
+  const list = Array.from(files).filter((f) => f.type.startsWith('image/')).slice(0, 12);
+  return Promise.all(
+    list.map(
+      (file) =>
+        new Promise<{ id: string; file: File; previewUrl: string }>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            resolve({
+              id: `fbp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              file,
+              previewUrl: typeof reader.result === 'string' ? reader.result : '',
+            });
+          };
+          reader.onerror = () => {
+            resolve({
+              id: `fbp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              file,
+              previewUrl: '',
+            });
+          };
+          reader.readAsDataURL(file);
+        })
+    )
+  ).then((items) => items.filter((i) => Boolean(i.previewUrl)));
+}
 
 // Messenger lightning bubble SVG matching Facebook top bar
 const MessengerIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
@@ -447,8 +455,9 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerText, setComposerText] = useState('');
   const [composerBg, setComposerBg] = useState('');
-  const [composerPhotoFile, setComposerPhotoFile] = useState<File | null>(null);
-  const [composerPhotoPreview, setComposerPhotoPreview] = useState<string | null>(null);
+  const [composerPhotos, setComposerPhotos] = useState<
+    Array<{ id: string; file: File; previewUrl: string }>
+  >([]);
   const [composerMusicTrack, setComposerMusicTrack] = useState<FacebookPostMusicTrack | null>(null);
   const [musicPickerOpen, setMusicPickerOpen] = useState(false);
   const [playingPostMusicId, setPlayingPostMusicId] = useState<string | null>(null);
@@ -1326,7 +1335,7 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
   const handlePublishUserPost = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeAccount) return;
-    if (!composerText.trim() && !composerPhotoFile && !composerMusicTrack) return;
+    if (!composerText.trim() && composerPhotos.length === 0 && !composerMusicTrack) return;
 
     const targetPage =
       (viewingPageId ? activeAccount.pages.find((p) => p.id === viewingPageId) : null) ||
@@ -1334,11 +1343,13 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
 
     setIsPublishingPost(true);
     try {
-      let mediaKey: string | undefined;
-      if (composerPhotoFile) {
-        mediaKey = `u_${activeAccount.id}_${Date.now()}`;
-        await saveFacebookPostMedia(mediaKey, composerPhotoFile);
+      const mediaKeys: string[] = [];
+      for (let i = 0; i < composerPhotos.length; i++) {
+        const key = `u_${activeAccount.id}_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 5)}`;
+        await saveFacebookPostMedia(key, composerPhotos[i].file);
+        mediaKeys.push(key);
       }
+      const mediaKey = mediaKeys[0];
 
       const newPost: FacebookUserPost = {
         id: `fb_upost_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1346,8 +1357,10 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
         authorName: targetPage ? targetPage.name : activeAccount.fullName,
         pageId: targetPage ? targetPage.id : undefined,
         text: composerText.trim(),
-        bgGradient: !mediaKey && !composerMusicTrack && composerBg ? composerBg : undefined,
+        bgGradient:
+          mediaKeys.length === 0 && !composerMusicTrack && composerBg ? composerBg : undefined,
         mediaKey,
+        ...(mediaKeys.length > 0 ? { mediaKeys } : {}),
         musicTrack: composerMusicTrack || undefined,
         createdAt: getSimulatedTime(),
         likes: 1,
@@ -1360,8 +1373,7 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
       setUserPosts((prev) => [newPost, ...prev]);
       setComposerText('');
       setComposerBg('');
-      setComposerPhotoFile(null);
-      setComposerPhotoPreview(null);
+      setComposerPhotos([]);
       setComposerMusicTrack(null);
       setMusicPickerOpen(false);
       setComposerOpen(false);
@@ -2667,7 +2679,13 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
                           {upost.text}
                         </p>
                       )}
-                      {upost.mediaKey && <UserPostMediaImage mediaKey={upost.mediaKey} />}
+                      {getPostMediaKeys(upost).length > 0 && (
+                        <FbMultiPhotoGrid
+                          mediaKeys={getPostMediaKeys(upost)}
+                          source="post"
+                          variant="post"
+                        />
+                      )}
                       {upost.musicTrack && (
                         <div className="mx-3.5 mb-2.5 p-3 rounded-2xl bg-gradient-to-r from-[#1877F2] via-indigo-600 to-purple-700 text-white flex items-center justify-between gap-3 shadow-sm">
                           <div className="flex items-center gap-2.5 min-w-0">
@@ -3978,7 +3996,7 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
                 type="submit"
                 disabled={
                   isPublishingPost ||
-                  (!composerText.trim() && !composerPhotoFile && !composerMusicTrack)
+                  (!composerText.trim() && composerPhotos.length === 0 && !composerMusicTrack)
                 }
                 className="px-4 min-h-[34px] rounded-lg bg-[#1877F2] text-white text-[13px] font-semibold disabled:opacity-45 cursor-pointer"
               >
@@ -4025,7 +4043,7 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
                 </div>
               </div>
 
-              {composerBg && !composerPhotoPreview && !composerMusicTrack ? (
+              {composerBg && composerPhotos.length === 0 && !composerMusicTrack ? (
                 <div
                   className="w-full min-h-[200px] rounded-2xl p-5 flex items-center justify-center"
                   style={{ background: composerBg }}
@@ -4048,23 +4066,61 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
                 />
               )}
 
-              {composerPhotoPreview && (
-                <div className="relative rounded-xl overflow-hidden border border-black/10">
-                  <img
-                    src={composerPhotoPreview}
-                    alt="Selected post photo"
-                    className="w-full max-h-[220px] object-cover"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setComposerPhotoFile(null);
-                      setComposerPhotoPreview(null);
-                    }}
-                    className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/65 text-white flex items-center justify-center cursor-pointer"
+              {composerPhotos.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className={`text-[12px] font-bold ${mutedText}`}>
+                      {composerPhotos.length} photo{composerPhotos.length > 1 ? 's' : ''} selected
+                    </span>
+                    <div className="flex items-center gap-3">
+                      {composerPhotos.length < 12 && (
+                        <button
+                          type="button"
+                          onClick={() => composerPhotoInputRef.current?.click()}
+                          className="text-[12px] font-bold text-[#1877F2] flex items-center gap-0.5 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Add more
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setComposerPhotos([])}
+                        className="text-[12px] font-semibold text-rose-500 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                  <div
+                    className={`grid gap-1.5 ${
+                      composerPhotos.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
+                    }`}
                   >
-                    <X className="w-4 h-4" />
-                  </button>
+                    {composerPhotos.map((item) => (
+                      <div
+                        key={item.id}
+                        className="relative rounded-xl overflow-hidden border border-black/10"
+                      >
+                        <img
+                          src={item.previewUrl}
+                          alt="Selected post photo"
+                          className={`w-full object-cover ${
+                            composerPhotos.length === 1 ? 'max-h-[220px]' : 'h-[125px]'
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setComposerPhotos((prev) => prev.filter((p) => p.id !== item.id))
+                          }
+                          className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-black/65 text-white flex items-center justify-center cursor-pointer"
+                          aria-label="Remove photo"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -4147,7 +4203,7 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
               )}
 
               {/* Background Gradient Picker */}
-              {!composerPhotoPreview && !composerMusicTrack && (
+              {composerPhotos.length === 0 && !composerMusicTrack && (
                 <div className="flex items-center gap-2 pt-2">
                   {COMPOSER_GRADIENTS.map((g) => (
                     <button
@@ -4175,7 +4231,7 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
                 className="flex items-center gap-2 text-[13.5px] font-semibold text-[#45BD62] cursor-pointer"
               >
                 <ImageIcon className="w-5 h-5" />
-                <span>Photo</span>
+                <span>{composerPhotos.length > 0 ? `Photos (${composerPhotos.length})` : 'Photos'}</span>
               </button>
               <button
                 type="button"
@@ -4189,17 +4245,14 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
                 ref={composerPhotoInputRef}
                 type="file"
                 accept="image/*"
+                multiple
                 className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  setComposerPhotoFile(file);
+                onChange={async (e) => {
+                  const items = await readSelectedComposerFiles(e.target.files);
+                  e.target.value = '';
+                  if (items.length === 0) return;
+                  setComposerPhotos((prev) => [...prev, ...items].slice(0, 12));
                   setComposerBg('');
-                  const reader = new FileReader();
-                  reader.onload = () => {
-                    if (typeof reader.result === 'string') setComposerPhotoPreview(reader.result);
-                  };
-                  reader.readAsDataURL(file);
                 }}
               />
             </div>

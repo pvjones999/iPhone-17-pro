@@ -11,6 +11,7 @@ import {
   computeEstimatedAudienceRange,
   META_AUDIENCE_COUNTRIES,
 } from './metaAudienceCountries';
+import { generateCountryMatchedName } from './worldLocations';
 
 export const META_SUITE_STATE_EVENT = 'meta_suite_state_changed';
 export const META_SUITE_ACTIVE_ACCOUNT_KEY = 'meta_suite_active_account_id';
@@ -85,6 +86,7 @@ export interface MetaInboxMessage {
   id: string;
   sender: 'lead' | 'page';
   text: string;
+  mediaKeys?: string[];
   timestamp: number;
   edited?: boolean;
 }
@@ -548,7 +550,7 @@ export function createMetaBoostedAd(params: {
     authorName: params.post.authorName,
     postId: params.post.id,
     postText: params.post.text || 'Sponsored Post',
-    postMediaKey: params.post.mediaKey,
+    postMediaKey: params.post.mediaKey || params.post.mediaKeys?.[0],
     goal: params.goal,
     audienceName: params.audienceName.trim() || 'Advantage+ audience',
     country: params.country,
@@ -635,15 +637,21 @@ export function markMetaInboxThreadRead(threadId: string): void {
 export function addMetaInboxMessage(
   threadId: string,
   sender: 'lead' | 'page',
-  text: string
+  text: string,
+  mediaKeys?: string[]
 ): MetaInboxMessage | null {
   const clean = text.trim();
-  if (!clean) return null;
+  const validMedia =
+    Array.isArray(mediaKeys) && mediaKeys.length > 0
+      ? mediaKeys.filter((k) => typeof k === 'string' && k.length > 0)
+      : undefined;
+  if (!clean && !validMedia) return null;
   const nowSim = getSimulatedTime();
   const msg: MetaInboxMessage = {
     id: `mmsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     sender,
     text: clean,
+    ...(validMedia ? { mediaKeys: validMedia } : {}),
     timestamp: nowSim,
   };
   const next = readAllMetaInboxThreads().map((t) =>
@@ -692,24 +700,6 @@ export function deleteMetaInboxMessage(threadId: string, messageId: string): voi
 // COUNTRY & GENDER-WEIGHTED (80% TARGET) LEAD GENERATION
 // =========================================================================
 
-const MALE_NAMES_GLOBAL = [
-  'Mark', 'Joshua', 'Daniel', 'Kevin', 'Ryan', 'Christopher', 'David', 'Michael', 'Samuel', 'James',
-  'Carlos', 'Miguel', 'Mateo', 'Lucas', 'Liam', 'Noah', 'Oliver', 'Chinedu', 'Tunde', 'Emeka',
-  'Kofi', 'Kwame', 'Arjun', 'Rohan', 'Kenji', 'Paolo', 'Marco', 'Budi', 'Reza', 'Ahmed',
-];
-
-const FEMALE_NAMES_GLOBAL = [
-  'Camille', 'Angelica', 'Princess', 'Maria', 'Grace', 'Chloe', 'Hannah', 'Ashley', 'Megan', 'Sofia',
-  'Isabella', 'Jessica', 'Sarah', 'Michelle', 'Amaka', 'Chidinma', 'Zainab', 'Amina', 'Tolu', 'Blessing',
-  'Priya', 'Ananya', 'Yuki', 'Elena', 'Chiara', 'Siti', 'Nadia', 'Fatima', 'Claire', 'Rachel',
-];
-
-const LAST_NAMES_GLOBAL = [
-  'Garcia', 'Reyes', 'Santos', 'Cruz', 'Mendoza', 'Bautista', 'Villanueva', 'Ramos', 'Smith', 'Johnson',
-  'Williams', 'Brown', 'Miller', 'Carter', 'Okonkwo', 'Adeyemi', 'Balogun', 'Okafor', 'Mensah', 'Patel',
-  'Sharma', 'Tan', 'Lim', 'Silva', 'Fernandez', 'Lopez', 'Martinez', 'Rossi', 'Muller', 'Hassan',
-];
-
 const AD_OPENING_MESSAGES = [
   'Hi! I saw your sponsored post. Is this still available?',
   'Hello, I am interested in your ad. How does it work?',
@@ -747,13 +737,15 @@ function pickLeadGender(target: MetaGenderTarget): 'male' | 'female' {
   return target === 'male' ? 'female' : 'male';
 }
 
-function generateLeadProfile(target: MetaGenderTarget, country: string) {
+function generateLeadProfile(
+  target: MetaGenderTarget,
+  country: string,
+  takenNames: string[] = []
+) {
   const gender = pickLeadGender(target);
-  const firstPool = gender === 'male' ? MALE_NAMES_GLOBAL : FEMALE_NAMES_GLOBAL;
-  const first = firstPool[Math.floor(Math.random() * firstPool.length)];
-  const last = LAST_NAMES_GLOBAL[Math.floor(Math.random() * LAST_NAMES_GLOBAL.length)];
+  const name = generateCountryMatchedName(country, gender, takenNames);
   return {
-    name: `${first} ${last}`,
+    name,
     gender,
     country,
     avatarBg: LEAD_AVATAR_BGS[Math.floor(Math.random() * LEAD_AVATAR_BGS.length)],
@@ -899,8 +891,10 @@ export function processMetaBusinessSuiteAdsTick(nowSim = getSimulatedTime()): {
       // Cap bursts per single tick to max 4 staggered threads even on large time skips so it feels natural
       if (effectiveNow >= nextLeadAt && dueCount > 0) {
         const spawnCount = Math.min(4, dueCount);
+        const existingLeadNames = allInbox.map((t) => t.leadName);
         for (let i = 0; i < spawnCount; i++) {
-          const lead = generateLeadProfile(ad.gender, ad.country);
+          const lead = generateLeadProfile(ad.gender, ad.country, existingLeadNames);
+          existingLeadNames.push(lead.name);
           const opening =
             AD_OPENING_MESSAGES[Math.floor(Math.random() * AD_OPENING_MESSAGES.length)];
           const msgTime = Math.max(ad.createdAt + 60_000, effectiveNow - (spawnCount - 1 - i) * 35 * 60_000);

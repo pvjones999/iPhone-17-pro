@@ -697,6 +697,7 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
   // REAL ESTATE & JOBS PERSISTENCE (INDEXEDDB)
   // ==========================================
   const [properties, setProperties] = useState<ApartmentListing[]>([]);
+  const [propertiesHydrated, setPropertiesHydrated] = useState(false);
 
   // Migrate legacy data from localStorage & fetch heavy data from IndexedDB on load
   useEffect(() => {
@@ -723,6 +724,7 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
           await setHeavyItem('lifestyle_apartments', INITIAL_PROPERTIES);
           setProperties(INITIAL_PROPERTIES);
         }
+        setPropertiesHydrated(true);
 
         // Jobs initialization (ensure 15 tiered jobs exist) & Lazy Evaluation Eviction Engine
         const dbJobs = (await getHeavyItem<JobListing[]>('globalJobs')) ??
@@ -1453,11 +1455,18 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
   const [injectionProcessing, setInjectionProcessing] = useState(false);
   const [injectionError, setInjectionError] = useState<string | null>(null);
 
-  // Sync Properties to localStorage (Both globalProperties and lifestyle_apartments)
+  // Sync Properties permanently to IndexedDB + Permanent Photo Vault (with compact localStorage mirror)
   useEffect(() => {
-    localStorage.setItem('globalProperties', JSON.stringify(properties));
-    localStorage.setItem('lifestyle_apartments', JSON.stringify(properties));
-  }, [properties]);
+    if (!propertiesHydrated) return;
+    void setHeavyItem('globalProperties', properties).catch(() => {});
+    void setHeavyItem('lifestyle_apartments', properties).catch(() => {});
+    try {
+      localStorage.setItem('globalProperties', JSON.stringify(properties));
+      localStorage.setItem('lifestyle_apartments', JSON.stringify(properties));
+    } catch {
+      // IndexedDB + Vault hold the full permanent copy including all property photos
+    }
+  }, [properties, propertiesHydrated]);
 
   // ==========================================
   // HANDLERS - JOB MARKETPLACE

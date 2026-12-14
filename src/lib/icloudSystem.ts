@@ -43,6 +43,8 @@ export interface ICloudDeviceSnapshot {
   localStorageData: Record<string, string>;
   shopitProducts: ShopitProduct[];
   polancoVehicleImages: Record<string, string[]>;
+  uploadedPhotos?: { id: string; name: string; dataUrl: string; addedAt: string }[];
+  systemWallpaper?: string | null;
 }
 
 export interface SharedShopitCatalogEntry {
@@ -766,12 +768,21 @@ export async function saveCurrentICloudSnapshot(): Promise<void> {
     }
   }
 
+  const uploadedPhotos =
+    (await getHeavyItem<{ id: string; name: string; dataUrl: string; addedAt: string }[]>('ios_uploaded_photos')) || undefined;
+  const systemWallpaper =
+    (await getHeavyItem<string>('systemWallpaper')) ||
+    localStorage.getItem('systemWallpaper') ||
+    null;
+
   const snapshot: ICloudDeviceSnapshot = {
     accountId: active.id,
     savedAt: Date.now(),
     localStorageData,
     shopitProducts,
     polancoVehicleImages,
+    uploadedPhotos,
+    systemWallpaper,
   };
 
   await setHeavyItem(`icloud_snapshot_${active.id}`, snapshot);
@@ -817,6 +828,7 @@ export async function executeSelectiveDeviceReset(keptAppIds: string[]): Promise
   // Clear Photos IDB if Photos was NOT kept
   if (!keptSet.has('photos')) {
     await removeHeavyItem('ios_photos');
+    await removeHeavyItem('ios_uploaded_photos');
   }
 
   // Clear custom Wallpaper from IDB if Active Wallpaper was NOT kept
@@ -932,6 +944,12 @@ export async function switchToICloudAccount(targetAccountId: string): Promise<IC
           await saveVehicleImagesToDB(vid, imgs);
         }
       }
+    }
+    if (Array.isArray(snapshot.uploadedPhotos)) {
+      await setHeavyItem('ios_uploaded_photos', snapshot.uploadedPhotos);
+    }
+    if (snapshot.systemWallpaper) {
+      await setHeavyItem('systemWallpaper', snapshot.systemWallpaper);
     }
   } else {
     await saveShopitProductsToIDB([]);

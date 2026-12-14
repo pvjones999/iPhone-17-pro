@@ -19,6 +19,7 @@ export type CulturalRegion =
   | 'east_asia_cn'
   | 'japan'
   | 'korea'
+  | 'philippines'
   | 'southeast_asia'
   | 'latin_america'
   | 'brazil'
@@ -174,7 +175,7 @@ export const WORLD_COUNTRIES: WorldCountry[] = [
   { name: 'Papua New Guinea', dialCode: '+675', region: 'oceania' },
   { name: 'Paraguay', dialCode: '+595', region: 'latin_america' },
   { name: 'Peru', dialCode: '+51', region: 'latin_america' },
-  { name: 'Philippines', dialCode: '+63', region: 'southeast_asia' },
+  { name: 'Philippines', dialCode: '+63', region: 'philippines' },
   { name: 'Poland', dialCode: '+48', region: 'slavic' },
   { name: 'Portugal', dialCode: '+351', region: 'iberia' },
   { name: 'Puerto Rico', dialCode: '+1-787', region: 'latin_america' },
@@ -243,11 +244,50 @@ export const DEFAULT_AD_COUNTRY: WorldCountry =
     region: 'nigeria',
   };
 
+const COUNTRY_NAME_ALIASES: Record<string, string> = {
+  usa: 'united states',
+  us: 'united states',
+  'u.s.': 'united states',
+  'u.s.a.': 'united states',
+  'united states of america': 'united states',
+  uk: 'united kingdom',
+  'u.k.': 'united kingdom',
+  britain: 'united kingdom',
+  'great britain': 'united kingdom',
+  uae: 'united arab emirates',
+  czechia: 'czech republic',
+  'democratic republic of the congo': 'congo (drc)',
+  'dr congo': 'congo (drc)',
+  drc: 'congo (drc)',
+  'republic of the congo': 'congo (republic)',
+  congo: 'congo (republic)',
+  'ivory coast': "cote d'ivoire",
+  turkiye: 'turkey',
+  'cape verde': 'cabo verde',
+  swaziland: 'eswatini',
+  macedonia: 'north macedonia',
+  'south korea': 'south korea',
+  'republic of korea': 'south korea',
+  'east timor': 'timor-leste',
+  burma: 'myanmar',
+  holland: 'netherlands',
+};
+
+function normalizeCountryLookup(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
 export function findWorldCountry(name?: string): WorldCountry {
   if (!name) return DEFAULT_AD_COUNTRY;
-  const clean = name.trim().toLowerCase();
+  const clean = normalizeCountryLookup(name);
+  const aliased = COUNTRY_NAME_ALIASES[clean] || clean;
   return (
-    WORLD_COUNTRIES.find((c) => c.name.toLowerCase() === clean) ||
+    WORLD_COUNTRIES.find((c) => normalizeCountryLookup(c.name) === aliased) ||
+    WORLD_COUNTRIES.find((c) => normalizeCountryLookup(c.name) === clean) ||
     DEFAULT_AD_COUNTRY
   );
 }
@@ -427,16 +467,28 @@ const REGIONAL_NAME_POOLS: Record<CulturalRegion, { first: string[]; last: strin
       'Ahn', 'Song', 'Ryu', 'Jeon', 'Hong', 'Ko', 'Moon', 'Bae',
     ],
   },
+  philippines: {
+    first: [
+      'Joshua', 'Camille', 'Mark', 'Angelica', 'John Paul', 'Princess', 'Paolo', 'Bea',
+      'Jericho', 'Clarissa', 'Christian', 'Katrina', 'Miguel', 'Patricia', 'Rafael', 'Nicole',
+      'Carlo', 'Michelle', 'Kenneth', 'Jasmine', 'Angelo', 'Bianca', 'Kevin', 'Marian',
+    ],
+    last: [
+      'Santos', 'Reyes', 'Cruz', 'Bautista', 'Mendoza', 'Garcia', 'Villanueva', 'Ramos',
+      'Dela Cruz', 'Gonzales', 'Aquino', 'Castillo', 'Flores', 'Rivera', 'Torres', 'Morales',
+      'Navarro', 'Soriano', 'Fernandez', 'Lopez', 'Pascual', 'Salazar', 'Tolentino', 'Mercado',
+    ],
+  },
   southeast_asia: {
     first: [
       'Arif', 'Siti', 'Putra', 'Dewi', 'Nattapong', 'Ploy', 'Minh', 'Linh',
-      'Miguel', 'Bea', 'Rizky', 'Ayu', 'Daniel', 'Clarissa', 'Budi', 'Nadia',
-      'Huy', 'Trang', 'Paolo', 'Camille', 'Somchai', 'Mali', 'Farhan', 'Nurul',
+      'Rizky', 'Ayu', 'Daniel', 'Clarissa', 'Budi', 'Nadia', 'Huy', 'Trang',
+      'Somchai', 'Mali', 'Farhan', 'Nurul', 'Hendra', 'Putri', 'Kiet', 'Mai',
     ],
     last: [
-      'Santoso', 'Wijaya', 'Nguyen', 'Tran', 'Le', 'Santos', 'Reyes', 'Cruz',
-      'Tan', 'Lim', 'Chong', 'Pratama', 'Saputra', 'Kusuma', 'Pham', 'Hoang',
-      'Bautista', 'Mendoza', 'Srisai', 'Charoen', 'Rahman', 'Ismail', 'Wong', 'Ng',
+      'Santoso', 'Wijaya', 'Nguyen', 'Tran', 'Le', 'Tan', 'Lim', 'Chong',
+      'Pratama', 'Saputra', 'Kusuma', 'Pham', 'Hoang', 'Srisai', 'Charoen', 'Rahman',
+      'Ismail', 'Wong', 'Ng', 'Hidayat', 'Setiawan', 'Gunawan', 'Vo', 'Dang',
     ],
   },
   latin_america: {
@@ -596,6 +648,149 @@ const REGIONAL_NAME_POOLS: Record<CulturalRegion, { first: string[]; last: strin
     ],
   },
 };
+
+const GENDERED_FIRST_NAMES: Record<CulturalRegion, { male: string[]; female: string[] }> = {
+  nigeria: {
+    male: ['Tunde', 'Emeka', 'Babatunde', 'Chidi', 'Femi', 'Seyi', 'Ibrahim', 'Obinna', 'Segun', 'Yusuf', 'Chukwuma', 'Kunle', 'Gbenga', 'Nnamdi', 'Efe', 'Osas', 'Chinedu', 'Kelechi'],
+    female: ['Chidinma', 'Adaeze', 'Kemi', 'Zainab', 'Ngozi', 'Amaka', 'Uchechi', 'Rukayat', 'Ifeoma', 'Temitope', 'Aisha', 'Chinwe', 'Halima', 'Funke', 'Iniobong', 'Blessing', 'Tolu', 'Damilola'],
+  },
+  west_africa: {
+    male: ['Kwame', 'Kofi', 'Moussa', 'Yaw', 'Ousmane', 'Mamadou', 'Kojo', 'Ibrahima', 'Bakary', 'Kwesi', 'Cheikh', 'Samuel', 'Akwasi', 'Sekou'],
+    female: ['Ama', 'Abena', 'Aminata', 'Akosua', 'Fatou', 'Mariama', 'Efua', 'Nana', 'Awa', 'Adwoa', 'Khadija', 'Esi', 'Yaa', 'Binta'],
+  },
+  east_africa: {
+    male: ['Kamau', 'Juma', 'Brian', 'Baraka', 'Dawit', 'Jean', 'Kelvin', 'Hassan', 'Tadesse', 'Dennis', 'Kato', 'Yohannes', 'Joseph', 'Samuel'],
+    female: ['Wanjiku', 'Amina', 'Faith', 'Neema', 'Selam', 'Aline', 'Mercy', 'Zuri', 'Hanna', 'Beatrice', 'Mutesi', 'Grace', 'Wambui', 'Esther'],
+  },
+  south_africa: {
+    male: ['Thabo', 'Sipho', 'Kagiso', 'Bongani', 'Pieter', 'Tendai', 'Tafadzwa', 'Mandla', 'Liam', 'Sibusiso', 'Kudzai', 'Vusi', 'Tshepo', 'Mpho'],
+    female: ['Lerato', 'Naledi', 'Zanele', 'Precious', 'Annelize', 'Chipo', 'Rumbi', 'Lindiwe', 'Ayanda', 'Nomvula', 'Thandiwe', 'Nomsa', 'Kgomotso', 'Mbali'],
+  },
+  north_africa: {
+    male: ['Youssef', 'Karim', 'Mehdi', 'Amine', 'Tarek', 'Omar', 'Rami', 'Walid', 'Ayman', 'Bilal', 'Hamza', 'Nabil', 'Sami', 'Adel'],
+    female: ['Salma', 'Nour', 'Ines', 'Yasmin', 'Hiba', 'Lina', 'Kenza', 'Mariam', 'Farah', 'Sana', 'Dina', 'Aya', 'Rania', 'Leila'],
+  },
+  middle_east: {
+    male: ['Omar', 'Khalid', 'Zayd', 'Tariq', 'Faisal', 'Rashed', 'Sami', 'Majid', 'Hassan', 'Waleed', 'Yasser', 'Adel', 'Kareem', 'Ziad'],
+    female: ['Fatima', 'Layla', 'Aisha', 'Nadia', 'Reem', 'Dana', 'Huda', 'Noor', 'Sara', 'Jana', 'Maha', 'Laila', 'Mariam', 'Amira'],
+  },
+  us_ca: {
+    male: ['Mason', 'Ethan', 'Caleb', 'Logan', 'Noah', 'Jackson', 'Liam', 'Owen', 'Carter', 'Wyatt', 'Lucas', 'Dylan', 'Austin', 'Chase', 'Ryan', 'Tyler', 'Brandon', 'Nathan'],
+    female: ['Chloe', 'Hannah', 'Madison', 'Avery', 'Savannah', 'Brooklyn', 'Harper', 'Riley', 'Zoe', 'Aubrey', 'Skylar', 'Addison', 'Natalie', 'Hailey', 'Emily', 'Olivia', 'Lauren', 'Ashley'],
+  },
+  uk_ie: {
+    male: ['Oliver', 'Harry', 'Jack', 'George', 'Arthur', 'Alfie', 'Theo', 'Oscar', 'Callum', 'Connor', 'Declan', 'Rory', 'Charlie', 'James'],
+    female: ['Amelia', 'Isla', 'Poppy', 'Freya', 'Charlotte', 'Evie', 'Daisy', 'Phoebe', 'Sienna', 'Aoife', 'Niamh', 'Imogen', 'Sophie', 'Grace'],
+  },
+  oceania: {
+    male: ['Lachlan', 'Cooper', 'Archer', 'Flynn', 'Harrison', 'Jaxon', 'Mitchell', 'Brodie', 'Toby', 'Callum', 'Nikau', 'Liam', 'Jack', 'Noah'],
+    female: ['Matilda', 'Ruby', 'Willow', 'Chloe', 'Zara', 'Harper', 'Sienna', 'Mackenzie', 'Georgia', 'Aroha', 'Tessa', 'Jade', 'Isla', 'Mia'],
+  },
+  india: {
+    male: ['Aarav', 'Rohan', 'Vivaan', 'Aditya', 'Arjun', 'Kabir', 'Siddharth', 'Karan', 'Vikram', 'Dev', 'Nikhil', 'Pranav', 'Rahul', 'Harsh', 'Manish', 'Kunal'],
+    female: ['Priya', 'Ananya', 'Kavya', 'Diya', 'Sneha', 'Meera', 'Ishita', 'Neha', 'Pooja', 'Riya', 'Tanvi', 'Shreya', 'Divya', 'Aditi', 'Nandini', 'Aarti'],
+  },
+  south_asia: {
+    male: ['Zain', 'Bilal', 'Hamza', 'Usman', 'Tanvir', 'Rafiq', 'Kasun', 'Aarush', 'Fahad', 'Tariq', 'Arif', 'Dinesh', 'Imran', 'Kamran'],
+    female: ['Ayesha', 'Hina', 'Sana', 'Mahira', 'Nusrat', 'Farhana', 'Nadeesha', 'Srijana', 'Zoya', 'Mehwish', 'Tasnim', 'Sharmi', 'Nadia', 'Anika'],
+  },
+  east_asia_cn: {
+    male: ['Wei', 'Jun', 'Hao', 'Chen', 'Ming', 'Zhi', 'Kai', 'Bo', 'Yu', 'Liang', 'Raymond', 'Kevin', 'Jian', 'Feng'],
+    female: ['Mei', 'Lin', 'Jing', 'Xinyi', 'Jia', 'Siyu', 'Fang', 'Ting', 'Hui', 'Vivian', 'Grace', 'Yuting', 'Lina', 'Xia'],
+  },
+  japan: {
+    male: ['Haruto', 'Ren', 'Sota', 'Yuto', 'Kaito', 'Riku', 'Minato', 'Daiki', 'Kenji', 'Takumi', 'Shota', 'Ryota', 'Hiroshi', 'Kenta'],
+    female: ['Yui', 'Hina', 'Aoi', 'Sakura', 'Mei', 'Koharu', 'Tsumugi', 'Mio', 'Akari', 'Rin', 'Nana', 'Kana', 'Yuki', 'Haruka'],
+  },
+  korea: {
+    male: ['Min-jun', 'Ji-hoon', 'Do-hyun', 'Hyun-woo', 'Jun-seo', 'Tae-hyun', 'Seung-min', 'Woo-jin', 'Jae-won', 'Si-woo', 'Hyeon', 'Gun-woo', 'Dong-hyuk', 'Sung-ho'],
+    female: ['Seo-yeon', 'Ha-eun', 'Ji-woo', 'Soo-bin', 'Ye-jin', 'Chae-won', 'Yu-jin', 'Da-in', 'Min-ji', 'Eun-ji', 'So-yoon', 'Na-yeon', 'Ji-hye', 'Hye-jin'],
+  },
+  philippines: {
+    male: ['Joshua', 'Mark', 'John Paul', 'Paolo', 'Jericho', 'Christian', 'Miguel', 'Rafael', 'Carlo', 'Kenneth', 'Angelo', 'Kevin', 'Daniel', 'Marco'],
+    female: ['Camille', 'Angelica', 'Princess', 'Bea', 'Clarissa', 'Katrina', 'Patricia', 'Nicole', 'Michelle', 'Jasmine', 'Bianca', 'Marian', 'Andrea', 'Grace'],
+  },
+  southeast_asia: {
+    male: ['Arif', 'Putra', 'Nattapong', 'Minh', 'Rizky', 'Daniel', 'Budi', 'Huy', 'Somchai', 'Farhan', 'Hendra', 'Kiet', 'Reza', 'Tuan'],
+    female: ['Siti', 'Dewi', 'Ploy', 'Linh', 'Ayu', 'Clarissa', 'Nadia', 'Trang', 'Mali', 'Nurul', 'Putri', 'Mai', 'Sari', 'An'],
+  },
+  latin_america: {
+    male: ['Mateo', 'Santiago', 'Sebastian', 'Diego', 'Alejandro', 'Nicolas', 'Gabriel', 'Andres', 'Emiliano', 'Tomas', 'Joaquin', 'Carlos', 'Luis', 'Javier'],
+    female: ['Valentina', 'Camila', 'Sofia', 'Lucia', 'Mariana', 'Isabella', 'Daniela', 'Paula', 'Renata', 'Fernanda', 'Natalia', 'Valeria', 'Gabriela', 'Elena'],
+  },
+  brazil: {
+    male: ['Lucas', 'Gabriel', 'Matheus', 'Rafael', 'Pedro', 'Thiago', 'Felipe', 'Gustavo', 'Bruno', 'Henrique', 'Rodrigo', 'Caio', 'Vinicius', 'Joao'],
+    female: ['Julia', 'Beatriz', 'Larissa', 'Camila', 'Mariana', 'Amanda', 'Bruna', 'Leticia', 'Vitoria', 'Isabela', 'Carolina', 'Fernanda', 'Gabriela', 'Luiza'],
+  },
+  france: {
+    male: ['Lucas', 'Leo', 'Gabriel', 'Raphael', 'Louis', 'Jules', 'Hugo', 'Arthur', 'Antoine', 'Theo', 'Maxime', 'Romain', 'Julien', 'Nicolas'],
+    female: ['Emma', 'Jade', 'Louise', 'Alice', 'Chloe', 'Ines', 'Camille', 'Lea', 'Manon', 'Clara', 'Juliette', 'Margaux', 'Sophie', 'Claire'],
+  },
+  germany: {
+    male: ['Lukas', 'Leon', 'Finn', 'Jonas', 'Maximilian', 'Felix', 'Paul', 'Julian', 'Niklas', 'Moritz', 'Tobias', 'Fabian', 'Jan', 'Philipp'],
+    female: ['Hannah', 'Mia', 'Emma', 'Sofia', 'Emilia', 'Lina', 'Marie', 'Clara', 'Lena', 'Johanna', 'Laura', 'Katharina', 'Anna', 'Julia'],
+  },
+  italy: {
+    male: ['Leonardo', 'Francesco', 'Alessandro', 'Lorenzo', 'Mattia', 'Andrea', 'Gabriele', 'Matteo', 'Riccardo', 'Davide', 'Federico', 'Marco', 'Luca', 'Paolo'],
+    female: ['Sofia', 'Giulia', 'Aurora', 'Alice', 'Ginevra', 'Emma', 'Giorgia', 'Greta', 'Beatrice', 'Chiara', 'Martina', 'Elena', 'Alessia', 'Francesca'],
+  },
+  iberia: {
+    male: ['Hugo', 'Martin', 'Pablo', 'Daniel', 'Alejandro', 'Alvaro', 'Adrian', 'Tiago', 'Diogo', 'Joao', 'Miguel', 'Duarte', 'Carlos', 'Javier'],
+    female: ['Lucia', 'Sofia', 'Martina', 'Maria', 'Paula', 'Julia', 'Alba', 'Ines', 'Beatriz', 'Mariana', 'Leonor', 'Matilde', 'Carmen', 'Sara'],
+  },
+  nordic: {
+    male: ['William', 'Liam', 'Noah', 'Lucas', 'Oliver', 'Elias', 'Oskar', 'Aksel', 'Mikkel', 'Onni', 'Emil', 'Henrik', 'Erik', 'Anders'],
+    female: ['Astrid', 'Freja', 'Alma', 'Maja', 'Ella', 'Ebba', 'Elsa', 'Nora', 'Sofie', 'Aino', 'Linnea', 'Ingrid', 'Hanna', 'Emma'],
+  },
+  slavic: {
+    male: ['Jakub', 'Kacper', 'Filip', 'Szymon', 'Artem', 'Dmitry', 'Ivan', 'Tomas', 'Lukas', 'Marek', 'Viktor', 'Maxim', 'Alexei', 'Piotr'],
+    female: ['Zuzanna', 'Maja', 'Hanna', 'Julia', 'Anastasia', 'Daria', 'Elena', 'Tereza', 'Klara', 'Natalia', 'Alina', 'Oksana', 'Katarzyna', 'Maria'],
+  },
+  balkans_gr: {
+    male: ['Nikos', 'Giorgos', 'Dimitris', 'Luka', 'Marko', 'Stefan', 'Andrei', 'Alexandru', 'Arben', 'Petar', 'Kostas', 'Filip', 'Mihai', 'Milan'],
+    female: ['Elena', 'Maria', 'Sofia', 'Ana', 'Ivana', 'Milica', 'Ioana', 'Bianca', 'Elira', 'Teodora', 'Eleni', 'Katarina', 'Andreea', 'Maja'],
+  },
+  turkey_caucasus: {
+    male: ['Emre', 'Kerem', 'Mert', 'Can', 'Burak', 'Arda', 'Kaan', 'Giorgi', 'Levan', 'Armen', 'Rauf', 'Okan', 'Mehmet', 'Yusuf'],
+    female: ['Zeynep', 'Elif', 'Defne', 'Ece', 'Selin', 'Yagmur', 'Derya', 'Nino', 'Tamar', 'Ani', 'Leyla', 'Melis', 'Asli', 'Ebru'],
+  },
+  caribbean: {
+    male: ['Andre', 'Devon', 'Kemar', 'Jevon', 'Dwayne', 'Romario', 'Marlon', 'Keron', 'Trevon', 'Rohan', 'Tariq', 'Damian', 'Ricardo', 'Marcus'],
+    female: ['Shanice', 'Tasha', 'Brianna', 'Aaliyah', 'Kendra', 'Sasha', 'Chantel', 'Nadia', 'Monique', 'Simone', 'Shana', 'Keisha', 'Tanya', 'Latoya'],
+  },
+  benelux: {
+    male: ['Daan', 'Sem', 'Milan', 'Bram', 'Luuk', 'Noah', 'Thijs', 'Lars', 'Stijn', 'Willem', 'Ruben', 'Thomas', 'Lucas', 'Max'],
+    female: ['Emma', 'Tess', 'Sophie', 'Julia', 'Lotte', 'Eva', 'Sanne', 'Fleur', 'Anouk', 'Noor', 'Floor', 'Mila', 'Lisa', 'Anna'],
+  },
+  central_asia: {
+    male: ['Nurlan', 'Timur', 'Arman', 'Alisher', 'Bekzod', 'Rustam', 'Batyr', 'Sardor', 'Erbol', 'Temirlan', 'Azamat', 'Daniyar', 'Ruslan', 'Marat'],
+    female: ['Aigerim', 'Madina', 'Dinara', 'Gulnara', 'Kamola', 'Farida', 'Amina', 'Malika', 'Aliya', 'Zarina', 'Aizada', 'Nargiza', 'Asel', 'Dilnoza'],
+  },
+};
+
+export function generateCountryMatchedName(
+  countryName: string,
+  gender: 'male' | 'female',
+  extraTakenNames: string[] = []
+): string {
+  const country = findWorldCountry(countryName);
+  const lastPool = (REGIONAL_NAME_POOLS[country.region] || REGIONAL_NAME_POOLS.us_ca).last;
+  const genderPool = GENDERED_FIRST_NAMES[country.region] || GENDERED_FIRST_NAMES.us_ca;
+  const firstPool = gender === 'male' ? genderPool.male : genderPool.female;
+
+  const taken = new Set(extraTakenNames.map((n) => n.trim().toLowerCase()));
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const first = firstPool[Math.floor(Math.random() * firstPool.length)];
+    const last = lastPool[Math.floor(Math.random() * lastPool.length)];
+    const candidate = `${first} ${last}`;
+    if (!taken.has(candidate.toLowerCase())) {
+      return candidate;
+    }
+  }
+  const first = firstPool[Math.floor(Math.random() * firstPool.length)];
+  const last = lastPool[Math.floor(Math.random() * lastPool.length)];
+  return `${first} ${last}`;
+}
 
 export const USED_LEAD_NAMES_KEY = 'usedLeadNames';
 

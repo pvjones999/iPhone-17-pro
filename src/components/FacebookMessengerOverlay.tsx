@@ -11,6 +11,8 @@ import {
   CheckCheck,
   Radio,
   MessageCircle,
+  Image as ImageIcon,
+  Plus,
 } from 'lucide-react';
 import {
   FacebookAccount,
@@ -21,7 +23,43 @@ import {
   markMessengerUserMessagesSeen,
   readMessengerThreads,
 } from '../lib/facebook';
+import { saveFacebookChatMedia } from '../lib/facebookDb';
 import { FacebookSuggestedFriend } from '../lib/facebookFeedEngine';
+import { FbMultiPhotoGrid } from './FbMultiPhotoGrid';
+
+interface StagedPhotoItem {
+  id: string;
+  file: File;
+  previewUrl: string;
+}
+
+function readFilesAsStagedPhotos(files: FileList | null): Promise<StagedPhotoItem[]> {
+  if (!files || files.length === 0) return Promise.resolve([]);
+  const list = Array.from(files).filter((f) => f.type.startsWith('image/')).slice(0, 12);
+  return Promise.all(
+    list.map(
+      (file) =>
+        new Promise<StagedPhotoItem>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            resolve({
+              id: `stg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              file,
+              previewUrl: typeof reader.result === 'string' ? reader.result : '',
+            });
+          };
+          reader.onerror = () => {
+            resolve({
+              id: `stg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              file,
+              previewUrl: '',
+            });
+          };
+          reader.readAsDataURL(file);
+        })
+    )
+  ).then((items) => items.filter((i) => Boolean(i.previewUrl)));
+}
 
 export interface MessengerPeerTarget {
   peerId: string;
@@ -104,6 +142,13 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
   const [isSpoofModalOpen, setIsSpoofModalOpen] = useState(false);
   const [spoofDraft, setSpoofDraft] = useState('');
 
+  // Multi-image attachment staging (both normal chat & Spoof Mode)
+  const [userStagedPhotos, setUserStagedPhotos] = useState<StagedPhotoItem[]>([]);
+  const [spoofStagedPhotos, setSpoofStagedPhotos] = useState<StagedPhotoItem[]>([]);
+  const [isSendingMedia, setIsSendingMedia] = useState(false);
+
+  const userPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const spoofPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const spoofEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -140,26 +185,61 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
     markMessengerThreadRead(account.id, thread.peerId);
     reloadThreads();
     setActivePeerId(thread.peerId);
+    setUserStagedPhotos([]);
+    setSpoofStagedPhotos([]);
   };
 
-  const handleSendUserMessage = (e: React.FormEvent) => {
+  const handlePickUserPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const items = await readFilesAsStagedPhotos(e.target.files);
+    e.target.value = '';
+    if (items.length > 0) {
+      setUserStagedPhotos((prev) => [...prev, ...items].slice(0, 12));
+    }
+  };
+
+  const handlePickSpoofPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const items = await readFilesAsStagedPhotos(e.target.files);
+    e.target.value = '';
+    if (items.length > 0) {
+      setSpoofStagedPhotos((prev) => [...prev, ...items].slice(0, 12));
+    }
+  };
+
+  const handleSendUserMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeThread || !userDraft.trim()) return;
-    appendMessengerMessage(
-      account.id,
-      {
-        peerId: activeThread.peerId,
-        peerName: activeThread.peerName,
-        peerAvatarUrl: activeThread.peerAvatarUrl,
-        peerAvatarBg: activeThread.peerAvatarBg,
-        peerVerified: activeThread.peerVerified,
-        peerSubtitle: activeThread.peerSubtitle,
-      },
-      'user',
-      userDraft.trim()
-    );
-    setUserDraft('');
-    reloadThreads();
+    if (!activeThread || isSendingMedia) return;
+    const text = userDraft.trim();
+    if (!text && userStagedPhotos.length === 0) return;
+
+    setIsSendingMedia(true);
+    try {
+      const mediaKeys: string[] = [];
+      for (let i = 0; i < userStagedPhotos.length; i++) {
+        const key = `fbm_${account.id}_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`;
+        await saveFacebookChatMedia(key, userStagedPhotos[i].file);
+        mediaKeys.push(key);
+      }
+
+      appendMessengerMessage(
+        account.id,
+        {
+          peerId: activeThread.peerId,
+          peerName: activeThread.peerName,
+          peerAvatarUrl: activeThread.peerAvatarUrl,
+          peerAvatarBg: activeThread.peerAvatarBg,
+          peerVerified: activeThread.peerVerified,
+          peerSubtitle: activeThread.peerSubtitle,
+        },
+        'user',
+        text,
+        mediaKeys.length > 0 ? { mediaKeys } : undefined
+      );
+      setUserDraft('');
+      setUserStagedPhotos([]);
+      reloadThreads();
+    } finally {
+      setIsSendingMedia(false);
+    }
   };
 
   // WhatsApp-style Spoof Trigger: tapping Phone icon turns user ticks to Seen & opens Spoof Reply Mode
@@ -170,26 +250,45 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
     setIsSpoofModalOpen(true);
   };
 
-  const handleSendSpoofReply = (e: React.FormEvent) => {
+  const handleSendSpoofReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeThread || !spoofDraft.trim()) return;
+    if (!activeThread || isSendingMedia) return;
     const text = spoofDraft.trim();
-    appendMessengerMessage(
-      account.id,
-      {
-        peerId: activeThread.peerId,
-        peerName: activeThread.peerName,
-        peerAvatarUrl: activeThread.peerAvatarUrl,
-        peerAvatarBg: activeThread.peerAvatarBg,
-        peerVerified: activeThread.peerVerified,
-        peerSubtitle: activeThread.peerSubtitle,
-      },
-      'peer',
-      text
-    );
-    setSpoofDraft('');
-    reloadThreads();
-    onTriggerNotification?.('Facebook', `${activeThread.peerName}: ${text}`);
+    if (!text && spoofStagedPhotos.length === 0) return;
+
+    setIsSendingMedia(true);
+    try {
+      const mediaKeys: string[] = [];
+      for (let i = 0; i < spoofStagedPhotos.length; i++) {
+        const key = `fbm_sp_${account.id}_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`;
+        await saveFacebookChatMedia(key, spoofStagedPhotos[i].file);
+        mediaKeys.push(key);
+      }
+
+      appendMessengerMessage(
+        account.id,
+        {
+          peerId: activeThread.peerId,
+          peerName: activeThread.peerName,
+          peerAvatarUrl: activeThread.peerAvatarUrl,
+          peerAvatarBg: activeThread.peerAvatarBg,
+          peerVerified: activeThread.peerVerified,
+          peerSubtitle: activeThread.peerSubtitle,
+        },
+        'peer',
+        text,
+        mediaKeys.length > 0 ? { mediaKeys } : undefined
+      );
+      setSpoofDraft('');
+      setSpoofStagedPhotos([]);
+      reloadThreads();
+      const notifBody =
+        text ||
+        (mediaKeys.length > 1 ? `Sent ${mediaKeys.length} photos` : 'Sent a photo');
+      onTriggerNotification?.('Facebook', `${activeThread.peerName}: ${notifBody}`);
+    } finally {
+      setIsSendingMedia(false);
+    }
   };
 
   // Quick contacts row: friends + pending requests + followed creators + suggested people
@@ -294,7 +393,7 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
         </div>
 
         {/* Messages Scroll Area */}
-        <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2.5">
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-2.5">
           {/* Peer Profile Header inside empty/top chat */}
           <div className="flex flex-col items-center text-center py-4">
             <MessengerAvatar
@@ -312,6 +411,7 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
 
           {activeThread.messages.map((msg) => {
             const isUser = msg.sender === 'user';
+            const hasMedia = Array.isArray(msg.mediaKeys) && msg.mediaKeys.length > 0;
             return (
               <div
                 key={msg.id}
@@ -325,19 +425,24 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
                     sizeClass="w-6 h-6"
                   />
                 )}
-                <div className={`max-w-[76%] flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
-                  <div
-                    className={`px-3.5 py-2 rounded-2xl text-[13.5px] leading-snug break-words ${
-                      isUser
-                        ? 'bg-[#0084FF] text-white rounded-br-md'
-                        : isDark
-                          ? 'bg-[#303030] text-[#E4E6EB] rounded-bl-md'
-                          : 'bg-[#E4E6EB] text-[#050505] rounded-bl-md'
-                    }`}
-                  >
-                    {msg.text}
-                  </div>
-                  <div className={`flex items-center gap-1 mt-0.5 px-1 text-[10px] ${mutedClass}`}>
+                <div className={`max-w-[78%] flex flex-col gap-1 ${isUser ? 'items-end' : 'items-start'}`}>
+                  {hasMedia && (
+                    <FbMultiPhotoGrid mediaKeys={msg.mediaKeys!} source="chat" variant="chat" />
+                  )}
+                  {msg.text && (
+                    <div
+                      className={`px-3.5 py-2 rounded-2xl text-[13.5px] leading-snug break-words ${
+                        isUser
+                          ? 'bg-[#0084FF] text-white rounded-br-md'
+                          : isDark
+                            ? 'bg-[#303030] text-[#E4E6EB] rounded-bl-md'
+                            : 'bg-[#E4E6EB] text-[#050505] rounded-bl-md'
+                      }`}
+                    >
+                      {msg.text}
+                    </div>
+                  )}
+                  <div className={`flex items-center gap-1 px-1 text-[10px] ${mutedClass}`}>
                     <span>{msg.timeLabel}</span>
                     {isUser &&
                       (msg.seen ? (
@@ -353,11 +458,71 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
           <div ref={messagesEndRef} />
         </div>
 
+        {/* Staged Multi-Photo Preview Strip */}
+        {userStagedPhotos.length > 0 && (
+          <div className={`px-3 pt-2 pb-1.5 border-t shrink-0 ${borderClass}`}>
+            <div className="flex items-center justify-between mb-1.5">
+              <span className={`text-[11px] font-semibold ${mutedClass}`}>
+                {userStagedPhotos.length} photo{userStagedPhotos.length > 1 ? 's' : ''} ready to send
+              </span>
+              <button
+                type="button"
+                onClick={() => setUserStagedPhotos([])}
+                className="text-[11px] font-semibold text-rose-500 cursor-pointer"
+              >
+                Clear all
+              </button>
+            </div>
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              {userStagedPhotos.map((item) => (
+                <div
+                  key={item.id}
+                  className="relative w-14 h-14 rounded-xl overflow-hidden shrink-0 border border-black/15"
+                >
+                  <img src={item.previewUrl} alt="" className="w-full h-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setUserStagedPhotos((prev) => prev.filter((p) => p.id !== item.id))
+                    }
+                    className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer"
+                    aria-label="Remove photo"
+                  >
+                    <X className="w-2.5 h-2.5" />
+                  </button>
+                </div>
+              ))}
+              {userStagedPhotos.length < 12 && (
+                <button
+                  type="button"
+                  onClick={() => userPhotoInputRef.current?.click()}
+                  className={`w-14 h-14 rounded-xl border-2 border-dashed flex items-center justify-center shrink-0 cursor-pointer ${
+                    isDark
+                      ? 'border-[#3E4042] text-[#B0B3B8] hover:bg-white/5'
+                      : 'border-slate-300 text-slate-500 hover:bg-slate-50'
+                  }`}
+                  aria-label="Add more photos"
+                >
+                  <Plus className="w-5 h-5" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* User Message Input Bar */}
         <form
           onSubmit={handleSendUserMessage}
-          className={`px-3 py-2.5 pb-6 border-t flex items-center gap-2 shrink-0 ${borderClass}`}
+          className={`px-3 py-2.5 pb-6 border-t flex items-center gap-1.5 shrink-0 ${borderClass}`}
         >
+          <input
+            ref={userPhotoInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={handlePickUserPhotos}
+          />
           <button
             type="button"
             onClick={handleOpenSpoofMode}
@@ -365,18 +530,27 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
           >
             Spoof
           </button>
+          <button
+            type="button"
+            onClick={() => userPhotoInputRef.current?.click()}
+            className="w-9 h-9 rounded-full flex items-center justify-center text-[#0084FF] hover:bg-[#0084FF]/10 shrink-0 cursor-pointer"
+            aria-label="Attach photos"
+            title="Send one or more photos"
+          >
+            <ImageIcon className="w-5 h-5" />
+          </button>
           <input
             type="text"
             value={userDraft}
             onChange={(e) => setUserDraft(e.target.value)}
-            placeholder="Message..."
-            className={`flex-1 h-9 px-3.5 rounded-full text-[13.5px] focus:outline-none ${inputBgClass}`}
+            placeholder={userStagedPhotos.length > 0 ? 'Add a caption (optional)...' : 'Message...'}
+            className={`flex-1 min-w-0 h-9 px-3.5 rounded-full text-[13.5px] focus:outline-none ${inputBgClass}`}
           />
           <button
             type="submit"
-            disabled={!userDraft.trim()}
+            disabled={isSendingMedia || (!userDraft.trim() && userStagedPhotos.length === 0)}
             className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
-              userDraft.trim()
+              !isSendingMedia && (userDraft.trim() || userStagedPhotos.length > 0)
                 ? 'bg-[#0084FF] text-white'
                 : 'text-[#0084FF]/40 cursor-not-allowed'
             }`}
@@ -413,31 +587,37 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2">
+            <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-2">
               {activeThread.messages.length === 0 ? (
                 <p className="text-center text-xs text-slate-400 py-8">
-                  Type below to send a message arriving from {activeThread.peerName}.
+                  Type or attach photos below to send a message arriving from {activeThread.peerName}.
                 </p>
               ) : (
                 activeThread.messages.map((msg) => {
                   const isPeer = msg.sender === 'peer';
+                  const hasMedia = Array.isArray(msg.mediaKeys) && msg.mediaKeys.length > 0;
                   return (
                     <div
                       key={msg.id}
-                      className={`flex flex-col ${isPeer ? 'items-end' : 'items-start'}`}
+                      className={`flex flex-col gap-1 ${isPeer ? 'items-end' : 'items-start'}`}
                     >
-                      <span className="text-[9.5px] text-slate-400 px-1 mb-0.5">
+                      <span className="text-[9.5px] text-slate-400 px-1">
                         {isPeer ? `${activeThread.peerName} (Spoofed)` : `${account.firstName} (You)`}
                       </span>
-                      <div
-                        className={`max-w-[78%] px-3.5 py-2 rounded-2xl text-[13px] ${
-                          isPeer
-                            ? 'bg-indigo-600 text-white rounded-br-sm'
-                            : 'bg-slate-800 text-slate-100 rounded-bl-sm'
-                        }`}
-                      >
-                        {msg.text}
-                      </div>
+                      {hasMedia && (
+                        <FbMultiPhotoGrid mediaKeys={msg.mediaKeys!} source="chat" variant="chat" />
+                      )}
+                      {msg.text && (
+                        <div
+                          className={`max-w-[78%] px-3.5 py-2 rounded-2xl text-[13px] ${
+                            isPeer
+                              ? 'bg-indigo-600 text-white rounded-br-sm'
+                              : 'bg-slate-800 text-slate-100 rounded-bl-sm'
+                          }`}
+                        >
+                          {msg.text}
+                        </div>
+                      )}
                     </div>
                   );
                 })
@@ -445,21 +625,70 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
               <div ref={spoofEndRef} />
             </div>
 
+            {spoofStagedPhotos.length > 0 && (
+              <div className="px-3 pt-2 pb-1.5 border-t border-slate-800 bg-slate-950 shrink-0">
+                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                  {spoofStagedPhotos.map((item) => (
+                    <div
+                      key={item.id}
+                      className="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 border border-indigo-400/40"
+                    >
+                      <img src={item.previewUrl} alt="" className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSpoofStagedPhotos((prev) => prev.filter((p) => p.id !== item.id))
+                        }
+                        className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </div>
+                  ))}
+                  {spoofStagedPhotos.length < 12 && (
+                    <button
+                      type="button"
+                      onClick={() => spoofPhotoInputRef.current?.click()}
+                      className="w-12 h-12 rounded-lg border border-dashed border-indigo-400/50 text-indigo-300 flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             <form
               onSubmit={handleSendSpoofReply}
               className="px-3 py-3 pb-6 border-t border-slate-800 bg-slate-950 flex items-center gap-2 shrink-0"
             >
+              <input
+                ref={spoofPhotoInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={handlePickSpoofPhotos}
+              />
+              <button
+                type="button"
+                onClick={() => spoofPhotoInputRef.current?.click()}
+                className="w-9 h-9 rounded-full bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500/30 flex items-center justify-center shrink-0 cursor-pointer"
+                aria-label="Attach spoof photos"
+              >
+                <ImageIcon className="w-4 h-4" />
+              </button>
               <input
                 type="text"
                 value={spoofDraft}
                 onChange={(e) => setSpoofDraft(e.target.value)}
                 placeholder={`Reply as ${activeThread.peerName}...`}
                 autoFocus
-                className="flex-1 h-10 px-3.5 rounded-full bg-slate-900 border border-indigo-500/40 text-white text-[13.5px] placeholder-slate-400 focus:outline-none focus:border-indigo-400"
+                className="flex-1 min-w-0 h-10 px-3.5 rounded-full bg-slate-900 border border-indigo-500/40 text-white text-[13.5px] placeholder-slate-400 focus:outline-none focus:border-indigo-400"
               />
               <button
                 type="submit"
-                disabled={!spoofDraft.trim()}
+                disabled={isSendingMedia || (!spoofDraft.trim() && spoofStagedPhotos.length === 0)}
                 className="px-4 h-10 rounded-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-bold text-xs flex items-center gap-1 cursor-pointer shrink-0"
               >
                 <Send className="w-3.5 h-3.5" /> Send
@@ -581,7 +810,15 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
                   </div>
                   <p className={`text-[12.5px] truncate mt-0.5 ${thread.unreadCount > 0 ? 'font-bold' : mutedClass}`}>
                     {last
-                      ? `${last.sender === 'user' ? 'You: ' : ''}${last.text}`
+                      ? `${last.sender === 'user' ? 'You: ' : ''}${
+                          last.text
+                            ? last.mediaKeys && last.mediaKeys.length > 0
+                              ? `📷 ${last.text}`
+                              : last.text
+                            : last.mediaKeys && last.mediaKeys.length > 1
+                              ? `Sent ${last.mediaKeys.length} photos`
+                              : 'Sent a photo'
+                        }`
                       : 'Tap to start messaging'}
                   </p>
                 </div>

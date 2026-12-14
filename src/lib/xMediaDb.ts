@@ -1,18 +1,46 @@
-// Dedicated IndexedDB storage engine for X (Twitter) media:
-// Profile photos, cover banners, and uploaded post media blobs stay in IndexedDB cleanly.
+// Permanent IndexedDB + Triple-Layer Vault storage engine for X (Twitter) media:
+// Profile photos, cover banners, and uploaded post media are immediately serialized
+// into immutable Data URLs and mirrored across IndexedDB + Cache API + OPFS so they
+// never expire or disappear unless explicitly deleted by the user.
+
+import {
+  deleteVaultMedia,
+  getCachedVaultMedia,
+  getVaultMedia,
+  requestDevicePersistentStorage,
+  saveVaultMedia,
+  serializeBlobToPermanentDataUrl,
+  serializeImageToPermanentDataUrl,
+} from './permanentPhotoVault';
 
 const X_DB_NAME = 'XSimulatorMediaDB';
 const X_DB_VERSION = 1;
 const X_STORE_NAME = 'media_blobs';
 
 let dbPromise: Promise<IDBDatabase> | null = null;
-const objectUrlCache = new Map<string, string>();
+const mediaUrlCache = new Map<string, string>();
+const MAX_LOCAL_CACHE = 220;
+
+function vaultKey(mediaId: string): string {
+  return `x:${mediaId}`;
+}
+
+function setMediaCache(mediaId: string, url: string): void {
+  if (!mediaId || !url) return;
+  if (mediaUrlCache.size >= MAX_LOCAL_CACHE && !mediaUrlCache.has(mediaId)) {
+    const oldest = mediaUrlCache.keys().next().value;
+    if (oldest) mediaUrlCache.delete(oldest);
+  }
+  mediaUrlCache.set(mediaId, url);
+}
 
 function openXMediaDB(): Promise<IDBDatabase> {
+  requestDevicePersistentStorage();
   if (dbPromise) return dbPromise;
 
   dbPromise = new Promise((resolve, reject) => {
     if (typeof window === 'undefined' || !window.indexedDB) {
+      dbPromise = null;
       reject(new Error('IndexedDB is not supported in this browser.'));
       return;
     }
@@ -27,7 +55,15 @@ function openXMediaDB(): Promise<IDBDatabase> {
     };
 
     request.onsuccess = (event) => {
-      resolve((event.target as IDBOpenDBRequest).result);
+      const db = (event.target as IDBOpenDBRequest).result;
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      db.onclose = () => {
+        dbPromise = null;
+      };
+      resolve(db);
     };
 
     request.onerror = (event) => {
@@ -39,31 +75,42 @@ function openXMediaDB(): Promise<IDBDatabase> {
   return dbPromise;
 }
 
+async function putXMediaRecord(mediaId: string, dataUrl: string): Promise<void> {
+  const db = await openXMediaDB();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(X_STORE_NAME, 'readwrite');
+    tx.objectStore(X_STORE_NAME).put(dataUrl, mediaId);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('X IDB transaction aborted'));
+  });
+}
+
 export async function saveXMedia(
   mediaId: string,
   payload: Blob | string
 ): Promise<string> {
-  const db = await openXMediaDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(X_STORE_NAME, 'readwrite');
-    const store = tx.objectStore(X_STORE_NAME);
-    const req = store.put(payload, mediaId);
+  requestDevicePersistentStorage();
 
-    req.onsuccess = () => {
-      if (payload instanceof Blob) {
-        const oldUrl = objectUrlCache.get(mediaId);
-        if (oldUrl && oldUrl.startsWith('blob:')) {
-          URL.revokeObjectURL(oldUrl);
-        }
-        objectUrlCache.set(mediaId, URL.createObjectURL(payload));
-      } else if (typeof payload === 'string') {
-        objectUrlCache.set(mediaId, payload);
-      }
-      resolve(mediaId);
-    };
+  const isAvatar = mediaId.includes('avatar') || mediaId.includes('profile');
+  const permanentDataUrl = await serializeImageToPermanentDataUrl(
+    payload,
+    isAvatar ? 512 : 1280,
+    0.86
+  );
 
-    req.onerror = () => reject(req.error);
-  });
+  setMediaCache(mediaId, permanentDataUrl);
+
+  const [idbRes] = await Promise.allSettled([
+    putXMediaRecord(mediaId, permanentDataUrl),
+    saveVaultMedia(vaultKey(mediaId), permanentDataUrl),
+  ]);
+
+  if (idbRes.status === 'rejected') {
+    dbPromise = null;
+  }
+
+  return mediaId;
 }
 
 export async function getXMedia(mediaId: string): Promise<Blob | string | null> {
@@ -81,6 +128,7 @@ export async function getXMedia(mediaId: string): Promise<Blob | string | null> 
       req.onerror = () => reject(req.error);
     });
   } catch (err) {
+    dbPromise = null;
     console.error('[X IndexedDB] Failed to fetch media:', mediaId, err);
     return null;
   }
@@ -88,21 +136,37 @@ export async function getXMedia(mediaId: string): Promise<Blob | string | null> 
 
 export async function getXMediaUrl(mediaId?: string | null): Promise<string | null> {
   if (!mediaId) return null;
-  const cached = objectUrlCache.get(mediaId);
-  if (cached) return cached;
 
-  const data = await getXMedia(mediaId);
-  if (!data) return null;
-
-  if (data instanceof Blob) {
-    const url = URL.createObjectURL(data);
-    objectUrlCache.set(mediaId, url);
-    return url;
+  const memCached = mediaUrlCache.get(mediaId) || getCachedVaultMedia(vaultKey(mediaId));
+  if (memCached) {
+    setMediaCache(mediaId, memCached);
+    return memCached;
   }
 
-  if (typeof data === 'string') {
-    objectUrlCache.set(mediaId, data);
+  const data = await getXMedia(mediaId);
+  if (typeof data === 'string' && data.length > 0 && !data.startsWith('blob:')) {
+    setMediaCache(mediaId, data);
+    void saveVaultMedia(vaultKey(mediaId), data).catch(() => {});
     return data;
+  }
+
+  // Safely migrate legacy Blob/File records to immutable Data URLs
+  if (data instanceof Blob) {
+    const migrated = await serializeBlobToPermanentDataUrl(data);
+    if (migrated) {
+      setMediaCache(mediaId, migrated);
+      void putXMediaRecord(mediaId, migrated).catch(() => {});
+      void saveVaultMedia(vaultKey(mediaId), migrated).catch(() => {});
+      return migrated;
+    }
+  }
+
+  // Self-heal from Unified Permanent Vault
+  const recovered = await getVaultMedia(vaultKey(mediaId));
+  if (recovered) {
+    setMediaCache(mediaId, recovered);
+    void putXMediaRecord(mediaId, recovered).catch(() => {});
+    return recovered;
   }
 
   return null;
@@ -110,22 +174,27 @@ export async function getXMediaUrl(mediaId?: string | null): Promise<string | nu
 
 export async function deleteXMedia(mediaId: string): Promise<void> {
   if (!mediaId) return;
-  const cached = objectUrlCache.get(mediaId);
+  const cached = mediaUrlCache.get(mediaId);
   if (cached && cached.startsWith('blob:')) {
     URL.revokeObjectURL(cached);
   }
-  objectUrlCache.delete(mediaId);
+  mediaUrlCache.delete(mediaId);
 
-  try {
-    const db = await openXMediaDB();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(X_STORE_NAME, 'readwrite');
-      const store = tx.objectStore(X_STORE_NAME);
-      const req = store.delete(mediaId);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
-    });
-  } catch (err) {
-    console.error('[X IndexedDB] Failed to delete media:', mediaId, err);
-  }
+  await Promise.allSettled([
+    (async () => {
+      try {
+        const db = await openXMediaDB();
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(X_STORE_NAME, 'readwrite');
+          tx.objectStore(X_STORE_NAME).delete(mediaId);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (err) {
+        dbPromise = null;
+        console.error('[X IndexedDB] Failed to delete media:', mediaId, err);
+      }
+    })(),
+    deleteVaultMedia(vaultKey(mediaId)),
+  ]);
 }

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { Note, Reminder, CalendarEvent, MailMessage, MailMessageThreadItem, ChatThread, Song, AppStoreItem, SkillProgress, INITIAL_SKILLS } from '../types';
 import { getHeavyItem, setHeavyItem, migrateFromLocalStorageToIndexedDB } from '../lib/db';
+import { serializeImageToPermanentDataUrl } from '../lib/permanentPhotoVault';
 import { DEFAULT_WALLPAPER, isImageWallpaper } from '../lib/wallpaper';
 import { useConnectivityState } from '../lib/connectivity';
 import { useBatteryState, CABLE_COLOR_PRESETS } from '../lib/battery';
@@ -451,7 +452,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
   const [showDraftPasscode, setShowDraftPasscode] = useState(false);
   const [passcodeFormNotice, setPasscodeFormNotice] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
 
-  // CUSTOM WALLPAPER & PHOTOS UPLOAD STATE
+  // CUSTOM WALLPAPER & PHOTOS UPLOAD STATE (Permanently backed by IndexedDB + Triple-Layer Photo Vault)
   const [uploadedPhotos, setUploadedPhotos] = useState<{ id: string; name: string; dataUrl: string; addedAt: string }[]>(() => {
     try {
       const saved = localStorage.getItem('ios_uploaded_photos');
@@ -468,6 +469,31 @@ export const AppScreens: React.FC<AppScreensProps> = ({
     src: string;
   } | null>(null);
 
+  // Hydrate ALL permanently stored uploaded photos from IndexedDB + Vault on mount
+  useEffect(() => {
+    let cancelled = false;
+    void getHeavyItem<{ id: string; name: string; dataUrl: string; addedAt: string }[]>('ios_uploaded_photos').then((stored) => {
+      if (cancelled || !Array.isArray(stored) || stored.length === 0) return;
+      setUploadedPhotos((prev) => {
+        const merged = [...prev];
+        const seen = new Set(prev.map((p) => p.id || p.dataUrl));
+        for (const item of stored) {
+          if (item && typeof item.dataUrl === 'string' && item.dataUrl.length > 0) {
+            const key = item.id || item.dataUrl;
+            if (!seen.has(key)) {
+              merged.push(item);
+              seen.add(key);
+            }
+          }
+        }
+        return merged;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     let activeNetflixUrls: string[] = [];
     let isCancelled = false;
@@ -478,9 +504,12 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         if (isCancelled) return;
         const nextUrls: string[] = [];
         const mapped = records
-          .filter((rec) => rec && rec.blob instanceof Blob)
+          .filter((rec) => rec && (typeof rec.dataUrl === 'string' && rec.dataUrl.length > 0 || rec.blob instanceof Blob))
           .map((rec) => {
-            const url = URL.createObjectURL(rec.blob);
+            if (typeof rec.dataUrl === 'string' && rec.dataUrl.length > 0) {
+              return { ...rec, objectUrl: rec.dataUrl };
+            }
+            const url = URL.createObjectURL(rec.blob as Blob);
             nextUrls.push(url);
             return { ...rec, objectUrl: url };
           });
@@ -501,13 +530,33 @@ export const AppScreens: React.FC<AppScreensProps> = ({
     };
   }, [appId]);
 
+  const handleDeleteUploadedPhoto = (photoId: string) => {
+    setUploadedPhotos((prev) => {
+      const next = prev.filter((p) => p.id !== photoId);
+      void setHeavyItem('ios_uploaded_photos', next).catch(() => {});
+      try {
+        localStorage.setItem('ios_uploaded_photos', JSON.stringify(next.slice(0, 4)));
+      } catch {
+        localStorage.removeItem('ios_uploaded_photos');
+      }
+      return next;
+    });
+    setWallpaperUploadNotice({ type: 'success', msg: 'Photo deleted from Photos.' });
+  };
+
   const saveBase64Wallpaper = (base64DataUrl: string, fileName: string) => {
     const applyAndPersist = (finalUrl: string) => {
-      localStorage.setItem('systemWallpaper', finalUrl);
-      if (finalUrl.startsWith('data:') && finalUrl.length > 10_000) {
-        localStorage.removeItem('ios_wallpaper');
-      } else {
-        localStorage.setItem('ios_wallpaper', finalUrl);
+      // Permanently persist active wallpaper in IndexedDB + Triple-Layer Photo Vault first
+      void setHeavyItem('systemWallpaper', finalUrl).catch(() => {});
+      try {
+        localStorage.setItem('systemWallpaper', finalUrl);
+        if (finalUrl.startsWith('data:') && finalUrl.length > 10_000) {
+          localStorage.removeItem('ios_wallpaper');
+        } else {
+          localStorage.setItem('ios_wallpaper', finalUrl);
+        }
+      } catch {
+        // IndexedDB + Vault hold the permanent wallpaper copy
       }
       setWallpaper(finalUrl);
 
@@ -519,11 +568,13 @@ export const AppScreens: React.FC<AppScreensProps> = ({
       };
 
       setUploadedPhotos(prev => {
-        const next = [newPhoto, ...prev.filter(p => p.dataUrl !== finalUrl)].slice(0, 6);
+        // Keep EVERY uploaded photo permanently in IndexedDB + Vault unless deleted by user
+        const next = [newPhoto, ...prev.filter(p => p.dataUrl !== finalUrl)];
+        void setHeavyItem('ios_uploaded_photos', next).catch(() => {});
         try {
-          localStorage.setItem('ios_uploaded_photos', JSON.stringify(next));
+          localStorage.setItem('ios_uploaded_photos', JSON.stringify(next.slice(0, 4)));
         } catch {
-          // Keep active systemWallpaper prioritized if storage quota is tight
+          // Full list stays permanently stored in IndexedDB + Vault
         }
         return next;
       });
@@ -536,61 +587,25 @@ export const AppScreens: React.FC<AppScreensProps> = ({
       addLog(`Wallpaper: Applied custom image (${fileName || 'uploaded photo'})`);
     };
 
-    try {
-      applyAndPersist(base64DataUrl);
-    } catch {
-      // Fallback compression only if raw base64 exceeds browser localStorage ~5MB quota
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const maxDim = 1400;
-        let { width, height } = img;
-        if (width > maxDim || height > maxDim) {
-          const ratio = Math.min(maxDim / width, maxDim / height);
-          width = Math.round(width * ratio);
-          height = Math.round(height * ratio);
-        }
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          setWallpaperUploadNotice({ type: 'error', msg: 'Image too large for browser storage.' });
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        const compressed = canvas.toDataURL('image/jpeg', 0.82);
-        try {
-          applyAndPersist(compressed);
-        } catch {
-          setWallpaperUploadNotice({ type: 'error', msg: 'Image exceeds browser localStorage limit.' });
-        }
-      };
-      img.onerror = () => {
-        setWallpaperUploadNotice({ type: 'error', msg: 'Unable to read selected image file.' });
-      };
-      img.src = base64DataUrl;
-    }
+    applyAndPersist(base64DataUrl);
   };
 
-  const handleWallpaperFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleWallpaperFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setWallpaperUploadNotice(null);
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = reader.result;
-      if (typeof result === 'string' && result.startsWith('data:image')) {
-        saveBase64Wallpaper(result, file.name);
+    try {
+      const permanentDataUrl = await serializeImageToPermanentDataUrl(file, 1440, 0.86);
+      if (permanentDataUrl.startsWith('data:image')) {
+        saveBase64Wallpaper(permanentDataUrl, file.name);
       } else {
         setWallpaperUploadNotice({ type: 'error', msg: 'Please select a valid image file.' });
       }
-    };
-    reader.onerror = () => {
+    } catch {
       setWallpaperUploadNotice({ type: 'error', msg: 'Failed to read image file.' });
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    }
   };
 
   // ==========================================
@@ -1170,8 +1185,40 @@ export const AppScreens: React.FC<AppScreensProps> = ({
   });
 
   useEffect(() => {
-    localStorage.setItem('ios_contacts', JSON.stringify(contacts));
+    void setHeavyItem('ios_contacts', contacts).catch(() => {});
+    try {
+      localStorage.setItem('ios_contacts', JSON.stringify(contacts));
+    } catch {
+      // IndexedDB + Vault store the permanent contacts & photos
+    }
   }, [contacts]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getHeavyItem<any[]>('ios_contacts').then((stored) => {
+      if (cancelled || !Array.isArray(stored) || stored.length === 0) return;
+      setContacts((prev) => {
+        const merged = [...prev];
+        const byId = new Map(merged.map((c, idx) => [c.id, idx]));
+        let changed = false;
+        for (const item of stored) {
+          if (!item || !item.id) continue;
+          const existingIdx = byId.get(item.id);
+          if (existingIdx === undefined) {
+            merged.push(item);
+            changed = true;
+          } else if (!merged[existingIdx].photoUrl && item.photoUrl) {
+            merged[existingIdx] = { ...merged[existingIdx], photoUrl: item.photoUrl };
+            changed = true;
+          }
+        }
+        return changed ? merged : prev;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const [recents, setRecents] = useState<any[]>(() => {
     const saved = localStorage.getItem('ios_call_recents');
@@ -2804,16 +2851,18 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 {uploadedPhotos.map((photo) => {
                   const isCurrent = wallpaper === photo.dataUrl;
                   return (
-                    <button
+                    <div
                       key={photo.id}
-                      type="button"
                       onClick={() => {
-                        localStorage.setItem('systemWallpaper', photo.dataUrl);
-                        if (photo.dataUrl.startsWith('data:') && photo.dataUrl.length > 10_000) {
-                          localStorage.removeItem('ios_wallpaper');
-                        } else {
-                          localStorage.setItem('ios_wallpaper', photo.dataUrl);
-                        }
+                        void setHeavyItem('systemWallpaper', photo.dataUrl).catch(() => {});
+                        try {
+                          localStorage.setItem('systemWallpaper', photo.dataUrl);
+                          if (photo.dataUrl.startsWith('data:') && photo.dataUrl.length > 10_000) {
+                            localStorage.removeItem('ios_wallpaper');
+                          } else {
+                            localStorage.setItem('ios_wallpaper', photo.dataUrl);
+                          }
+                        } catch {}
                         setWallpaper(photo.dataUrl);
                         setWallpaperUploadNotice({
                           type: 'success',
@@ -2830,10 +2879,22 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                         alt={photo.name}
                         className="w-full h-full object-cover"
                       />
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteUploadedPhoto(photo.id);
+                        }}
+                        className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/70 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer transition"
+                        title="Delete photo"
+                        aria-label={`Delete ${photo.name}`}
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
                       <div className="absolute inset-x-0 bottom-0 bg-black/65 py-1 px-1.5 text-[8px] font-semibold text-white truncate">
                         {isCurrent ? 'Active Wallpaper' : 'Use as Wallpaper'}
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -8250,10 +8311,15 @@ export const AppScreens: React.FC<AppScreensProps> = ({
       setActiveCall(null);
     };
 
-    // Photo input handler for contact compilation
-    const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    // Photo input handler for contact compilation (compressed & permanently persisted)
+    const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
-      if (file) {
+      e.target.value = '';
+      if (!file) return;
+      try {
+        const dataUrl = await serializeImageToPermanentDataUrl(file, 420, 0.85);
+        setContactFormPhoto(dataUrl);
+      } catch {
         const reader = new FileReader();
         reader.onload = (loadEvt) => {
           if (loadEvt.target?.result) {

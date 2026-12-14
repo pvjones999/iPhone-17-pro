@@ -939,15 +939,21 @@ export const IMessageApp: React.FC<IMessageAppProps> = ({
     if (addLog) addLog("iMessage: Deleted message from Firestore.");
   };
 
-  // File Upload Handlers
-  const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>, setter: (val: string) => void) => {
+  // File Upload Handlers (serialized & compressed so photos always fit Firestore & stick permanently)
+  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>, setter: (val: string) => void) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      setter(reader.result as string);
-    };
-    reader.readAsDataURL(file);
+    try {
+      const { serializeImageToPermanentDataUrl } = await import('../lib/permanentPhotoVault');
+      const dataUrl = await serializeImageToPermanentDataUrl(file, 900, 0.82);
+      setter(dataUrl);
+    } catch {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') setter(reader.result);
+      };
+      reader.readAsDataURL(file);
+    }
   };
 
   // PRIVATE CONVERSATION & SAVED CONTACTS LIST ONLY (PRIVACY FIX)
