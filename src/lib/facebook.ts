@@ -1289,13 +1289,151 @@ export function evaluateFacebookLifecycle(nowSim = getSimulatedTime()): {
 // MESSENGER CHATS & SPOOF PERSISTENCE (WhatsApp-style spoof support)
 // =========================================================================
 
-export function readMessengerThreads(accountId: string): FacebookMessengerThread[] {
+const META_INBOX_MIRROR_KEY = 'meta_suite_inbox_v1';
+const META_STATE_MIRROR_EVENT = 'meta_suite_state_changed';
+
+interface MirroredMetaInboxMessage {
+  id: string;
+  sender: 'lead' | 'page';
+  text: string;
+  mediaKeys?: string[];
+  toolAttachment?: ToolsChatAttachment;
+  timestamp: number;
+  edited?: boolean;
+}
+
+interface MirroredMetaInboxThread {
+  id: string;
+  accountId: string;
+  pageId?: string;
+  adId: string;
+  postSnippet: string;
+  leadName: string;
+  leadGender: 'male' | 'female';
+  leadCountry: string;
+  avatarBg: string;
+  unreadCount: number;
+  updatedAt: number;
+  messages: MirroredMetaInboxMessage[];
+}
+
+function readMirroredMetaInboxThreads(): MirroredMetaInboxThread[] {
   try {
-    const raw = localStorage.getItem(FB_MESSENGER_KEY);
+    const raw = localStorage.getItem(META_INBOX_MIRROR_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
+    return Array.isArray(parsed) ? (parsed as MirroredMetaInboxThread[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeMirroredMetaInboxThreads(threads: MirroredMetaInboxThread[]): void {
+  try {
+    localStorage.setItem(META_INBOX_MIRROR_KEY, JSON.stringify(threads.slice(0, 120)));
+  } catch {
+    // ignore
+  }
+  window.dispatchEvent(new Event(META_STATE_MIRROR_EVENT));
+}
+
+function mapMetaMessageToMessenger(
+  m: MirroredMetaInboxMessage,
+  unreadCount: number
+): FacebookMessengerMessage {
+  return {
+    id: m.id,
+    sender: m.sender === 'lead' ? 'peer' : 'user',
+    text: m.text,
+    ...(m.mediaKeys && m.mediaKeys.length > 0 ? { mediaKeys: m.mediaKeys } : {}),
+    ...(m.toolAttachment ? { toolAttachment: m.toolAttachment } : {}),
+    timestamp: m.timestamp,
+    timeLabel: new Date(m.timestamp).toLocaleTimeString([], {
+      hour: 'numeric',
+      minute: '2-digit',
+    }),
+    seen: m.sender === 'lead' ? true : unreadCount === 0,
+  };
+}
+
+export function readMessengerThreads(accountId: string): FacebookMessengerThread[] {
+  try {
+    const existingAll = readAllMessengerThreads();
+    const metaThreads = readMirroredMetaInboxThreads().filter((t) => t && t.accountId === accountId);
+
+    if (metaThreads.length > 0) {
+      let dirty = false;
+      const nextAll = [...existingAll];
+
+      metaThreads.forEach((mt) => {
+        const mappedMsgs = (mt.messages || []).map((m) =>
+          mapMetaMessageToMessenger(m, mt.unreadCount || 0)
+        );
+        const existingIdx = nextAll.findIndex(
+          (t) => t.accountId === accountId && t.peerId === mt.id
+        );
+        const subtitle = `Ad Inquiry • ${mt.leadCountry || 'Sponsored Ad'}`;
+
+        if (existingIdx < 0) {
+          nextAll.unshift({
+            accountId,
+            peerId: mt.id,
+            peerName: mt.leadName,
+            peerAvatarUrl: '',
+            peerAvatarBg: mt.avatarBg || 'linear-gradient(135deg, #2563EB, #1D4ED8)',
+            peerVerified: false,
+            peerSubtitle: subtitle,
+            unreadCount: mt.unreadCount || 0,
+            updatedAt: mt.updatedAt || Date.now(),
+            messages: mappedMsgs,
+          });
+          dirty = true;
+        } else {
+          const cur = nextAll[existingIdx];
+          const sameLen = cur.messages.length === mappedMsgs.length;
+          const sameLast =
+            cur.messages[cur.messages.length - 1]?.id === mappedMsgs[mappedMsgs.length - 1]?.id &&
+            cur.messages[cur.messages.length - 1]?.text ===
+              mappedMsgs[mappedMsgs.length - 1]?.text;
+          const sameBodies =
+            sameLen &&
+            cur.messages.every(
+              (cm, idx) =>
+                cm.id === mappedMsgs[idx]?.id &&
+                cm.text === mappedMsgs[idx]?.text &&
+                cm.sender === mappedMsgs[idx]?.sender
+            );
+          if (
+            !sameBodies ||
+            !sameLast ||
+            cur.unreadCount !== (mt.unreadCount || 0) ||
+            cur.updatedAt !== mt.updatedAt ||
+            cur.peerName !== mt.leadName
+          ) {
+            nextAll[existingIdx] = {
+              ...cur,
+              peerName: mt.leadName,
+              peerAvatarBg: mt.avatarBg || cur.peerAvatarBg,
+              peerSubtitle: cur.peerSubtitle || subtitle,
+              unreadCount: mt.unreadCount || 0,
+              updatedAt: mt.updatedAt,
+              messages: mappedMsgs,
+            };
+            dirty = true;
+          }
+        }
+      });
+
+      if (dirty) {
+        writeAllMessengerThreads(nextAll);
+      }
+
+      return nextAll
+        .filter((t): t is FacebookMessengerThread => Boolean(t && t.accountId === accountId && t.peerId))
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    }
+
+    return existingAll
       .filter((t): t is FacebookMessengerThread => Boolean(t && t.accountId === accountId && t.peerId))
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   } catch {
@@ -1316,7 +1454,7 @@ function readAllMessengerThreads(): FacebookMessengerThread[] {
 
 function writeAllMessengerThreads(threads: FacebookMessengerThread[]): void {
   try {
-    localStorage.setItem(FB_MESSENGER_KEY, JSON.stringify(threads.slice(0, 80)));
+    localStorage.setItem(FB_MESSENGER_KEY, JSON.stringify(threads.slice(0, 150)));
   } catch {
     // ignore
   }
@@ -1423,6 +1561,30 @@ export function appendMessengerMessage(
     writeAllMessengerThreads([nextThread, ...all]);
   }
 
+  // Mirror Messenger reply/spoof back if this thread belongs to a Meta Business Suite Ad Inbox lead
+  const metaThreads = readMirroredMetaInboxThreads();
+  const metaIdx = metaThreads.findIndex((mt) => mt.accountId === accountId && mt.id === peer.peerId);
+  if (metaIdx >= 0) {
+    const mt = metaThreads[metaIdx];
+    const mirroredMsg: MirroredMetaInboxMessage = {
+      id: msg.id,
+      sender: sender === 'peer' ? 'lead' : 'page',
+      text: msg.text,
+      ...(msg.mediaKeys ? { mediaKeys: msg.mediaKeys } : {}),
+      ...(msg.toolAttachment ? { toolAttachment: msg.toolAttachment } : {}),
+      timestamp: msg.timestamp,
+    };
+    const nextMeta = [...metaThreads];
+    nextMeta[metaIdx] = {
+      ...mt,
+      updatedAt: nowSim,
+      unreadCount:
+        sender === 'peer' && options?.markUnread ? (mt.unreadCount || 0) + 1 : sender === 'user' ? 0 : mt.unreadCount,
+      messages: [...mt.messages, mirroredMsg],
+    };
+    writeMirroredMetaInboxThreads(nextMeta);
+  }
+
   return nextThread;
 }
 
@@ -1432,6 +1594,19 @@ export function markMessengerThreadRead(accountId: string, peerId: string): void
     t.accountId === accountId && t.peerId === peerId ? { ...t, unreadCount: 0 } : t
   );
   writeAllMessengerThreads(next);
+
+  const metaThreads = readMirroredMetaInboxThreads();
+  let metaChanged = false;
+  const nextMeta = metaThreads.map((mt) => {
+    if (mt.accountId === accountId && mt.id === peerId && mt.unreadCount !== 0) {
+      metaChanged = true;
+      return { ...mt, unreadCount: 0 };
+    }
+    return mt;
+  });
+  if (metaChanged) {
+    writeMirroredMetaInboxThreads(nextMeta);
+  }
 }
 
 export function markMessengerUserMessagesSeen(accountId: string, peerId: string): void {

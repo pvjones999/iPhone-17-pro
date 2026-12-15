@@ -596,12 +596,15 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
           setResendAvailableAt(rec.resendAvailableAt);
         }
       }
+      setMessengerSyncVersion((v) => v + 1);
     };
     window.addEventListener(FB_STATE_EVENT, onStateChanged);
     window.addEventListener(EFB_STATE_EVENT, onStateChanged);
+    window.addEventListener('meta_suite_state_changed', onStateChanged);
     return () => {
       window.removeEventListener(FB_STATE_EVENT, onStateChanged);
       window.removeEventListener(EFB_STATE_EVENT, onStateChanged);
+      window.removeEventListener('meta_suite_state_changed', onStateChanged);
     };
   }, [activeAccount?.id, efbItemId]);
 
@@ -864,10 +867,12 @@ export const FacebookApp: React.FC<FacebookAppProps> = ({
     return set;
   }, [activeAccount?.friendRequests]);
 
+  const [messengerSyncVersion, setMessengerSyncVersion] = useState(0);
+
   const unreadMessengerCount = useMemo(() => {
     if (!activeAccount) return 0;
     return readMessengerThreads(activeAccount.id).reduce((sum, t) => sum + (t.unreadCount || 0), 0);
-  }, [activeAccount, messengerOpen]);
+  }, [activeAccount, messengerOpen, messengerSyncVersion]);
 
   const openCreatorProfile = useCallback(
     (creator: {

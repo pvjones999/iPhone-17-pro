@@ -32,6 +32,8 @@ import {
   ChevronRight,
   MessageCircle,
   Pencil,
+  AlertTriangle,
+  Layers,
 } from 'lucide-react';
 import { saveWAMedia, getWAMediaUrl, deleteWAMedia } from '../lib/whatsappMediaDb';
 import { getHeavyItem, setHeavyItem } from '../lib/db';
@@ -775,7 +777,7 @@ const loadDraftsForAccount = (accId: string | null): Record<string, string> => {
   return {};
 };
 
-export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) => {
+export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerNotification, addLog }) => {
   // Saved Accounts & Active Account State
   const [accounts, setAccounts] = useState<WAAccount[]>(() => {
     try {
@@ -1029,6 +1031,9 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
   const [spoofDraftText, setSpoofDraftText] = useState('');
   const [spoofReplyingTo, setSpoofReplyingTo] = useState<WAReplyRef | null>(null);
   const [showSpoofEmojiPicker, setShowSpoofEmojiPicker] = useState(false);
+  const [isUltimateSpoofOpen, setIsUltimateSpoofOpen] = useState(false);
+  const [ultimateSpoofInput, setUltimateSpoofInput] = useState('');
+  const [ultimateSpoofError, setUltimateSpoofError] = useState<string | null>(null);
 
   // Recording State (shared cleanly with context tag: 'user' | 'spoof' | 'menu-spoof')
   const [recordingFor, setRecordingFor] = useState<'user' | 'spoof' | 'menu-spoof' | null>(null);
@@ -1933,6 +1938,216 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
     setSpoofDraftText('');
     setSpoofReplyingTo(null);
     setShowSpoofEmojiPicker(false);
+  };
+
+  // Batch Ultimate Spoof for WhatsApp Groups (Name then message, Name then message)
+  const handleSubmitUltimateSpoof = () => {
+    if (!activeContact || !activeContact.isGroup) return;
+    const raw = ultimateSpoofInput.trim();
+    if (!raw) {
+      setUltimateSpoofError('Enter at least one member name and message.');
+      return;
+    }
+
+    const members = getGroupMembers(activeContact);
+    if (members.length === 0) {
+      const msg = 'This group has no members yet. Add members to the group first.';
+      setUltimateSpoofError(msg);
+      setInlineNotice(msg);
+      onTriggerNotification?.('WhatsApp', activeContact.name, msg);
+      return;
+    }
+
+    const normalizeBase = (name: string) =>
+      name
+        .trim()
+        .replace(/^\d+\.\s*/, '')
+        .replace(/\s*\([^)]*\)\s*$/, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+
+    const getMemberAliases = (m: WAResolvedGroupMember): string[] => {
+      const full = m.name.trim();
+      const noIdx = full.replace(/^\d+\.\s*/, '').trim();
+      const noRole = full.replace(/\s*\([^)]*\)\s*$/, '').trim();
+      const base = noIdx.replace(/\s*\([^)]*\)\s*$/, '').trim();
+      const uniq = Array.from(new Set([full, noIdx, noRole, base].filter((x) => x.length > 0)));
+      return uniq.sort((a, b) => b.length - a.length);
+    };
+
+    const matchGroupMemberExact = (candidate: string): WAResolvedGroupMember | null => {
+      const needle = candidate.trim().toLowerCase().replace(/\s+/g, ' ');
+      if (!needle) return null;
+      const needleBase = normalizeBase(candidate);
+
+      for (const m of members) {
+        if (m.name.trim().toLowerCase().replace(/\s+/g, ' ') === needle) return m;
+      }
+      for (const m of members) {
+        const aliases = getMemberAliases(m).map((a) => a.toLowerCase().replace(/\s+/g, ' '));
+        if (aliases.includes(needle) || (needleBase && aliases.includes(needleBase))) {
+          return m;
+        }
+      }
+      return null;
+    };
+
+    // Build flat sorted list of (member, alias) pairs longest-first for undelimited "MemberName message" matching
+    const allAliasPairs = members
+      .flatMap((m) => getMemberAliases(m).map((alias) => ({ member: m, alias })))
+      .sort((a, b) => b.alias.length - a.alias.length);
+
+    const parsedEntries: Array<{ member: WAResolvedGroupMember; text: string; delimited: boolean }> = [];
+    const unknownNames: string[] = [];
+    const missingMessages: string[] = [];
+
+    const lines = raw
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    for (const line of lines) {
+      const chunks = line
+        .split(',')
+        .map((c) => c.trim())
+        .filter(Boolean);
+
+      for (let i = 0; i < chunks.length; i++) {
+        const chunk = chunks[i];
+
+        // Try explicit separator first: "Name: message" or "Name -> message" / "Name - message"
+        let lhs: string | null = null;
+        let rhs: string | null = null;
+
+        const colonIdx = chunk.indexOf(':');
+        if (colonIdx > 0) {
+          const maybeLeft = chunk.slice(0, colonIdx).trim();
+          if (!/^https?$/i.test(maybeLeft)) {
+            lhs = maybeLeft;
+            rhs = chunk.slice(colonIdx + 1).trim();
+          }
+        }
+
+        if (lhs === null) {
+          const arrowMatch = chunk.match(/^(.+?)\s+(?:->|=>|-)\s+(.*)$/);
+          if (arrowMatch && !/\([^)]*$/.test(arrowMatch[1])) {
+            lhs = arrowMatch[1].trim();
+            rhs = arrowMatch[2].trim();
+          }
+        }
+
+        if (lhs !== null && rhs !== null) {
+          const matched = matchGroupMemberExact(lhs);
+          if (!matched) {
+            unknownNames.push(lhs);
+          } else if (!rhs) {
+            missingMessages.push(matched.name);
+          } else {
+            parsedEntries.push({ member: matched, text: rhs, delimited: true });
+          }
+          continue;
+        }
+
+        // Try undelimited "Group member name then message"
+        const lowerChunk = chunk.toLowerCase();
+        let matchedPair: { member: WAResolvedGroupMember; alias: string } | null = null;
+        for (const pair of allAliasPairs) {
+          const lowerAlias = pair.alias.toLowerCase();
+          if (
+            lowerChunk === lowerAlias ||
+            (lowerChunk.startsWith(lowerAlias) && /\s/.test(chunk.slice(pair.alias.length, pair.alias.length + 1)))
+          ) {
+            matchedPair = pair;
+            break;
+          }
+        }
+
+        if (matchedPair) {
+          const msgBody = chunk.slice(matchedPair.alias.length).trim();
+          if (!msgBody) {
+            missingMessages.push(matchedPair.member.name);
+          } else {
+            parsedEntries.push({ member: matchedPair.member, text: msgBody, delimited: false });
+          }
+          continue;
+        }
+
+        // If previous chunk on the same line used an explicit delimiter, treat as comma inside its message
+        if (i > 0 && parsedEntries.length > 0 && parsedEntries[parsedEntries.length - 1].delimited) {
+          parsedEntries[parsedEntries.length - 1].text = `${parsedEntries[parsedEntries.length - 1].text}, ${chunk}`;
+          continue;
+        }
+
+        // Otherwise this chunk starts with an unrecognized name not in the group
+        const tokens = chunk.split(/\s+/);
+        const suspectName = tokens.length > 2 ? tokens.slice(0, 2).join(' ') : tokens[0] || chunk;
+        unknownNames.push(suspectName);
+      }
+    }
+
+    if (unknownNames.length > 0) {
+      const uniqueUnknown = Array.from(new Set(unknownNames));
+      const errorText =
+        uniqueUnknown.length === 1
+          ? `"${uniqueUnknown[0]}" is not a member of ${activeContact.name}.`
+          : `Not in ${activeContact.name}: ${uniqueUnknown.map((n) => `"${n}"`).join(', ')}.`;
+      setUltimateSpoofError(errorText);
+      setInlineNotice(errorText);
+      onTriggerNotification?.('WhatsApp', 'Ultimate Spoof', errorText);
+      return;
+    }
+
+    if (missingMessages.length > 0) {
+      const err = `Add a message after: ${Array.from(new Set(missingMessages)).join(', ')}.`;
+      setUltimateSpoofError(err);
+      return;
+    }
+
+    if (parsedEntries.length === 0) {
+      setUltimateSpoofError('No valid messages found. Format: Member Name message, Member Name message');
+      return;
+    }
+
+    // All names verified as group members — send all messages in exact order!
+    const baseSimNow = getSimulatedTime();
+    const newMsgs: WAMessage[] = parsedEntries.map((entry, idx) => {
+      const msgSimTime = baseSimNow + idx * 1000;
+      return {
+        id: `wa_uspoof_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        contactId: activeContact.id,
+        sender: 'contact',
+        senderContactId: entry.member.id,
+        senderName: entry.member.name,
+        senderAvatarMediaId: entry.member.avatarMediaId,
+        type: 'text',
+        text: entry.text,
+        timestamp: formatMessageTime(new Date(msgSimTime)),
+        createdAt: msgSimTime,
+        status: 'double-blue',
+      };
+    });
+
+    setMessagesMap((prev) => ({
+      ...prev,
+      [activeContact.id]: [...(prev[activeContact.id] || []), ...newMsgs],
+    }));
+
+    const lastEntry = parsedEntries[parsedEntries.length - 1];
+    pushSystemNotification({
+      appName: 'WhatsApp',
+      title: activeContact.name,
+      messagePreview: `${lastEntry.member.name}: ${lastEntry.text}`,
+      createdAt: baseSimNow,
+    });
+    addLog?.(
+      `WhatsApp Ultimate Spoof sent ${newMsgs.length} group message(s) in ${activeContact.name}`
+    );
+
+    setUltimateSpoofInput('');
+    setUltimateSpoofError(null);
+    setIsUltimateSpoofOpen(false);
+    setInlineNotice(`Sent ${newMsgs.length} message${newMsgs.length === 1 ? '' : 's'} to ${activeContact.name}.`);
   };
 
   // Send Spoof Text from 3-Dots Menu (appears unread with incremented badge)
@@ -3947,28 +4162,64 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
         >
           {/* Spoof Header (pt-12 clears Dynamic Island) */}
           <div className="pt-12 px-3 pb-2.5 bg-gradient-to-r from-emerald-950 via-teal-900 to-zinc-900 text-white border-b border-emerald-500/30 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <WAAvatar
-                mediaId={selectedGroupSender?.avatarMediaId ?? activeContact.avatarMediaId}
-                name={selectedGroupSender?.name ?? activeContact.name}
-                isGroup={!selectedGroupSender && activeContact.isGroup}
-                sizeClass="w-9 h-9"
-                textClass="text-xs"
-              />
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <ShieldAlert className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                    Spoof Control
-                  </span>
+            {activeContact.isGroup ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setUltimateSpoofError(null);
+                  setIsUltimateSpoofOpen(true);
+                }}
+                title="Open Ultimate Spoof (batch send as group members)"
+                className="flex items-center gap-2.5 min-w-0 text-left group rounded-xl px-1.5 py-0.5 -ml-1.5 hover:bg-white/10 active:scale-[0.99] transition-all cursor-pointer"
+              >
+                <WAAvatar
+                  mediaId={selectedGroupSender?.avatarMediaId ?? activeContact.avatarMediaId}
+                  name={selectedGroupSender?.name ?? activeContact.name}
+                  isGroup={!selectedGroupSender && activeContact.isGroup}
+                  sizeClass="w-9 h-9"
+                  textClass="text-xs"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <ShieldAlert className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300 group-hover:text-emerald-200">
+                      Spoof Control
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/40 text-[8.5px] font-bold uppercase tracking-wide text-emerald-200">
+                      Ultimate
+                    </span>
+                  </div>
+                  <h3 className="text-xs font-semibold truncate">
+                    {isEditDeleteMode
+                      ? 'Tap ✏️ to edit or × to delete'
+                      : `Replying as ${spoofDisplayName}`}
+                  </h3>
                 </div>
-                <h3 className="text-xs font-semibold truncate">
-                  {isEditDeleteMode
-                    ? 'Tap ✏️ to edit or × to delete'
-                    : `Replying as ${spoofDisplayName}`}
-                </h3>
+              </button>
+            ) : (
+              <div className="flex items-center gap-2.5 min-w-0">
+                <WAAvatar
+                  mediaId={selectedGroupSender?.avatarMediaId ?? activeContact.avatarMediaId}
+                  name={selectedGroupSender?.name ?? activeContact.name}
+                  isGroup={!selectedGroupSender && activeContact.isGroup}
+                  sizeClass="w-9 h-9"
+                  textClass="text-xs"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <ShieldAlert className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                      Spoof Control
+                    </span>
+                  </div>
+                  <h3 className="text-xs font-semibold truncate">
+                    {isEditDeleteMode
+                      ? 'Tap ✏️ to edit or × to delete'
+                      : `Replying as ${spoofDisplayName}`}
+                  </h3>
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="flex items-center gap-1.5 shrink-0">
               <button
@@ -4002,6 +4253,8 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
                   setEditingMessageId(null);
                   setEditingMessageText('');
                   setConfirmDeleteMessage(null);
+                  setIsUltimateSpoofOpen(false);
+                  setUltimateSpoofError(null);
                   setIsSpoofModalOpen(false);
                 }}
                 className="px-2.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold flex items-center gap-1 shrink-0"
@@ -4225,6 +4478,145 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, addLog }) 
               </button>
             )}
           </div>
+
+          {/* ==================== ULTIMATE SPOOF MODAL (GROUP BATCH SEND) ==================== */}
+          {isUltimateSpoofOpen && activeContact.isGroup && (
+            <div className="absolute inset-0 z-[60] bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-3">
+              <div
+                className={`w-full rounded-3xl p-4 shadow-2xl border space-y-3 max-h-[84vh] flex flex-col ${
+                  isDark
+                    ? 'bg-[#1F2C34] border-emerald-500/30 text-white'
+                    : 'bg-white border-zinc-200 text-zinc-900'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                      <Layers className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold truncate">Ultimate Spoof</h3>
+                      <p className="text-[10.5px] text-zinc-400 truncate">
+                        Batch send messages in {activeContact.name}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUltimateSpoofError(null);
+                      setIsUltimateSpoofOpen(false);
+                    }}
+                    className="p-1.5 rounded-full hover:bg-black/10 dark:hover:bg-white/10"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Group members quick-insert reference chips */}
+                <div className="space-y-1">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-500">
+                    Group Members ({groupMembers.length}) · Tap to insert
+                  </p>
+                  {groupMembers.length === 0 ? (
+                    <p className="text-[11px] text-amber-400">
+                      No members in this group yet.
+                    </p>
+                  ) : (
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+                      {groupMembers.map((member) => (
+                        <button
+                          key={member.id}
+                          type="button"
+                          onClick={() => {
+                            setUltimateSpoofError(null);
+                            setUltimateSpoofInput((prev) => {
+                              const trimmed = prev.trimEnd();
+                              if (!trimmed) return `${member.name} `;
+                              const needsSep = !trimmed.endsWith(',') && !trimmed.endsWith('\n');
+                              return `${trimmed}${needsSep ? ', ' : ' '}${member.name} `;
+                            });
+                          }}
+                          className={`px-2 py-1 rounded-full text-[10.5px] font-semibold flex items-center gap-1 shrink-0 transition-colors ${
+                            isDark
+                              ? 'bg-white/10 hover:bg-emerald-500/25 text-zinc-200'
+                              : 'bg-zinc-100 hover:bg-emerald-50 text-zinc-800 border border-zinc-200'
+                          }`}
+                        >
+                          <WAAvatar
+                            mediaId={member.avatarMediaId}
+                            name={member.name}
+                            sizeClass="w-3.5 h-3.5"
+                            textClass="text-[7px]"
+                          />
+                          {member.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  className={`px-2.5 py-2 rounded-xl text-[10.5px] leading-relaxed ${
+                    isDark ? 'bg-[#182229] text-zinc-300' : 'bg-emerald-50/70 text-zinc-700'
+                  }`}
+                >
+                  Format: <span className="font-semibold text-emerald-400">Member Name message, Member Name message</span> (or separate by lines / <span className="font-semibold">:</span>). All names must match group members.
+                </div>
+
+                <textarea
+                  rows={5}
+                  value={ultimateSpoofInput}
+                  onChange={(e) => {
+                    setUltimateSpoofInput(e.target.value);
+                    if (ultimateSpoofError) setUltimateSpoofError(null);
+                  }}
+                  placeholder={
+                    groupMembers.length >= 2
+                      ? `${groupMembers[0].name} Afa guys, ${groupMembers[1].name} We dey active!`
+                      : groupMembers.length === 1
+                        ? `${groupMembers[0].name} Hello everyone!`
+                        : 'Group member name message, Group member name message'
+                  }
+                  className={`w-full rounded-2xl p-3 text-xs leading-relaxed resize-none border focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
+                    isDark
+                      ? 'bg-[#2A3942] border-white/10 text-white placeholder:text-zinc-500'
+                      : 'bg-zinc-50 border-zinc-200 text-zinc-900 placeholder:text-zinc-400'
+                  }`}
+                />
+
+                {ultimateSpoofError && (
+                  <div className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-[11px] font-medium flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <span>{ultimateSpoofError}</span>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUltimateSpoofError(null);
+                      setIsUltimateSpoofOpen(false);
+                    }}
+                    className={`flex-1 py-2.5 rounded-2xl text-xs font-semibold ${
+                      isDark ? 'bg-white/10 text-zinc-200' : 'bg-zinc-100 text-zinc-700'
+                    }`}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSubmitUltimateSpoof}
+                    className="flex-1 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98]"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    Add
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
         );
       })()}

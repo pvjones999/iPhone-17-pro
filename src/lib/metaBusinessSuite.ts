@@ -1,7 +1,11 @@
 import { getSimulatedTime } from './time';
 import { ToolsChatAttachment } from './toolsCom';
 import {
+  FB_MESSENGER_KEY,
+  FB_STATE_EVENT,
   FacebookAccount,
+  FacebookMessengerMessage,
+  FacebookMessengerThread,
   FacebookUserPost,
   readFacebookAccounts,
   readFacebookUserPosts,
@@ -614,13 +618,76 @@ export function readAllMetaInboxThreads(): MetaInboxThread[] {
   }
 }
 
-export function writeAllMetaInboxThreads(threads: MetaInboxThread[]): void {
+function syncMetaInboxThreadsToMessenger(metaThreads: MetaInboxThread[]): void {
   try {
-    localStorage.setItem(META_SUITE_INBOX_KEY, JSON.stringify(threads.slice(0, 120)));
+    const raw = localStorage.getItem(FB_MESSENGER_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    const currentMessenger: FacebookMessengerThread[] = Array.isArray(parsed) ? parsed : [];
+    const nextMessenger = [...currentMessenger];
+
+    metaThreads.forEach((mt) => {
+      if (!mt || !mt.accountId || !mt.id) return;
+      const mappedMessages: FacebookMessengerMessage[] = (mt.messages || []).map((m) => ({
+        id: m.id,
+        sender: m.sender === 'lead' ? 'peer' : 'user',
+        text: m.text,
+        ...(m.mediaKeys && m.mediaKeys.length > 0 ? { mediaKeys: m.mediaKeys } : {}),
+        ...(m.toolAttachment ? { toolAttachment: m.toolAttachment } : {}),
+        timestamp: m.timestamp,
+        timeLabel: new Date(m.timestamp).toLocaleTimeString([], {
+          hour: 'numeric',
+          minute: '2-digit',
+        }),
+        seen: m.sender === 'lead' ? true : (mt.unreadCount || 0) === 0,
+      }));
+
+      const idx = nextMessenger.findIndex(
+        (t) => t.accountId === mt.accountId && t.peerId === mt.id
+      );
+      const subtitle = `Ad Inquiry • ${mt.leadCountry || 'Sponsored Ad'}`;
+
+      if (idx >= 0) {
+        nextMessenger[idx] = {
+          ...nextMessenger[idx],
+          peerName: mt.leadName,
+          peerAvatarBg: mt.avatarBg || nextMessenger[idx].peerAvatarBg,
+          peerSubtitle: nextMessenger[idx].peerSubtitle || subtitle,
+          unreadCount: mt.unreadCount || 0,
+          updatedAt: mt.updatedAt,
+          messages: mappedMessages,
+        };
+      } else {
+        nextMessenger.unshift({
+          accountId: mt.accountId,
+          peerId: mt.id,
+          peerName: mt.leadName,
+          peerAvatarUrl: '',
+          peerAvatarBg: mt.avatarBg || 'linear-gradient(135deg, #2563EB, #1D4ED8)',
+          peerVerified: false,
+          peerSubtitle: subtitle,
+          unreadCount: mt.unreadCount || 0,
+          updatedAt: mt.updatedAt,
+          messages: mappedMessages,
+        });
+      }
+    });
+
+    localStorage.setItem(FB_MESSENGER_KEY, JSON.stringify(nextMessenger.slice(0, 150)));
   } catch {
     // ignore
   }
+}
+
+export function writeAllMetaInboxThreads(threads: MetaInboxThread[]): void {
+  const sliced = threads.slice(0, 120);
+  try {
+    localStorage.setItem(META_SUITE_INBOX_KEY, JSON.stringify(sliced));
+  } catch {
+    // ignore
+  }
+  syncMetaInboxThreadsToMessenger(sliced);
   window.dispatchEvent(new Event(META_SUITE_STATE_EVENT));
+  window.dispatchEvent(new Event(FB_STATE_EVENT));
 }
 
 export function readMetaInboxForAccount(accountId: string): MetaInboxThread[] {

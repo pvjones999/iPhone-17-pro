@@ -15,6 +15,7 @@ import {
   Plus,
 } from 'lucide-react';
 import {
+  FB_STATE_EVENT,
   FacebookAccount,
   FacebookMessengerThread,
   appendMessengerMessage,
@@ -23,6 +24,7 @@ import {
   markMessengerUserMessagesSeen,
   readMessengerThreads,
 } from '../lib/facebook';
+import { META_SUITE_STATE_EVENT } from '../lib/metaBusinessSuite';
 import { saveFacebookChatMedia } from '../lib/facebookDb';
 import { FacebookSuggestedFriend } from '../lib/facebookFeedEngine';
 import { FbMultiPhotoGrid } from './FbMultiPhotoGrid';
@@ -189,6 +191,18 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
   const reloadThreads = () => {
     setThreads(readMessengerThreads(account.id));
   };
+
+  useEffect(() => {
+    const onExternalSync = () => {
+      setThreads(readMessengerThreads(account.id));
+    };
+    window.addEventListener(FB_STATE_EVENT, onExternalSync);
+    window.addEventListener(META_SUITE_STATE_EVENT, onExternalSync);
+    return () => {
+      window.removeEventListener(FB_STATE_EVENT, onExternalSync);
+      window.removeEventListener(META_SUITE_STATE_EVENT, onExternalSync);
+    };
+  }, [account.id]);
 
   // Open direct thread when launched from a profile / friend card
   useEffect(() => {
