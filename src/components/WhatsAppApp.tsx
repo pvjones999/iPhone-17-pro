@@ -1940,12 +1940,17 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
     setShowSpoofEmojiPicker(false);
   };
 
-  // Batch Ultimate Spoof for WhatsApp Groups (Name then message, Name then message)
+  // Batch Ultimate Spoof for WhatsApp Groups:
+  // Format:
+  // Group member
+  // /Message/
+  // Group member
+  // /Message/
   const handleSubmitUltimateSpoof = () => {
     if (!activeContact || !activeContact.isGroup) return;
     const raw = ultimateSpoofInput.trim();
     if (!raw) {
-      setUltimateSpoofError('Enter at least one member name and message.');
+      setUltimateSpoofError('Enter at least one group member and /Message/.');
       return;
     }
 
@@ -1993,96 +1998,56 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
       return null;
     };
 
-    // Build flat sorted list of (member, alias) pairs longest-first for undelimited "MemberName message" matching
-    const allAliasPairs = members
-      .flatMap((m) => getMemberAliases(m).map((alias) => ({ member: m, alias })))
-      .sort((a, b) => b.alias.length - a.alias.length);
-
-    const parsedEntries: Array<{ member: WAResolvedGroupMember; text: string; delimited: boolean }> = [];
+    const parsedEntries: Array<{ member: WAResolvedGroupMember; text: string }> = [];
     const unknownNames: string[] = [];
     const missingMessages: string[] = [];
+    const formatIssues: string[] = [];
 
-    const lines = raw
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
+    // Match blocks of: Group member (before first /) followed by /Message/
+    // Closing slash must be followed by whitespace, comma, or end of string so slashes inside URLs (https://) stay intact.
+    const blockRegex = /([^/]*?)\/([\s\S]*?)\/(?=\s|$|,)/g;
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
 
-    for (const line of lines) {
-      const chunks = line
-        .split(',')
-        .map((c) => c.trim())
-        .filter(Boolean);
+    while ((match = blockRegex.exec(raw)) !== null) {
+      lastIndex = blockRegex.lastIndex;
+      const senderCandidate = match[1].replace(/^[\s,]+/, '').trim();
+      const messageBody = match[2].trim();
 
-      for (let i = 0; i < chunks.length; i++) {
-        const chunk = chunks[i];
+      if (!senderCandidate) {
+        formatIssues.push('Missing group member name before /Message/.');
+        continue;
+      }
 
-        // Try explicit separator first: "Name: message" or "Name -> message" / "Name - message"
-        let lhs: string | null = null;
-        let rhs: string | null = null;
+      const matched = matchGroupMemberExact(senderCandidate);
+      if (!matched) {
+        unknownNames.push(senderCandidate);
+      } else if (!messageBody) {
+        missingMessages.push(matched.name);
+      } else {
+        parsedEntries.push({ member: matched, text: messageBody });
+      }
+    }
 
-        const colonIdx = chunk.indexOf(':');
-        if (colonIdx > 0) {
-          const maybeLeft = chunk.slice(0, colonIdx).trim();
-          if (!/^https?$/i.test(maybeLeft)) {
-            lhs = maybeLeft;
-            rhs = chunk.slice(colonIdx + 1).trim();
+    // Check any leftover tail after the last matched /Message/ block
+    const tail = raw.slice(lastIndex).replace(/^[\s,]+/, '').trim();
+    if (tail) {
+      if (tail.includes('/')) {
+        const beforeSlash = tail.slice(0, tail.indexOf('/')).trim();
+        if (beforeSlash) {
+          const matchedTail = matchGroupMemberExact(beforeSlash);
+          if (!matchedTail) {
+            unknownNames.push(beforeSlash);
           }
         }
-
-        if (lhs === null) {
-          const arrowMatch = chunk.match(/^(.+?)\s+(?:->|=>|-)\s+(.*)$/);
-          if (arrowMatch && !/\([^)]*$/.test(arrowMatch[1])) {
-            lhs = arrowMatch[1].trim();
-            rhs = arrowMatch[2].trim();
-          }
+        formatIssues.push('Make sure every message ends with "/".');
+      } else {
+        const matchedTail = matchGroupMemberExact(tail);
+        if (!matchedTail) {
+          unknownNames.push(tail);
+        } else {
+          missingMessages.push(matchedTail.name);
         }
-
-        if (lhs !== null && rhs !== null) {
-          const matched = matchGroupMemberExact(lhs);
-          if (!matched) {
-            unknownNames.push(lhs);
-          } else if (!rhs) {
-            missingMessages.push(matched.name);
-          } else {
-            parsedEntries.push({ member: matched, text: rhs, delimited: true });
-          }
-          continue;
-        }
-
-        // Try undelimited "Group member name then message"
-        const lowerChunk = chunk.toLowerCase();
-        let matchedPair: { member: WAResolvedGroupMember; alias: string } | null = null;
-        for (const pair of allAliasPairs) {
-          const lowerAlias = pair.alias.toLowerCase();
-          if (
-            lowerChunk === lowerAlias ||
-            (lowerChunk.startsWith(lowerAlias) && /\s/.test(chunk.slice(pair.alias.length, pair.alias.length + 1)))
-          ) {
-            matchedPair = pair;
-            break;
-          }
-        }
-
-        if (matchedPair) {
-          const msgBody = chunk.slice(matchedPair.alias.length).trim();
-          if (!msgBody) {
-            missingMessages.push(matchedPair.member.name);
-          } else {
-            parsedEntries.push({ member: matchedPair.member, text: msgBody, delimited: false });
-          }
-          continue;
-        }
-
-        // If previous chunk on the same line used an explicit delimiter, treat as comma inside its message
-        if (i > 0 && parsedEntries.length > 0 && parsedEntries[parsedEntries.length - 1].delimited) {
-          parsedEntries[parsedEntries.length - 1].text = `${parsedEntries[parsedEntries.length - 1].text}, ${chunk}`;
-          continue;
-        }
-
-        // Otherwise this chunk starts with an unrecognized name not in the group
-        const tokens = chunk.split(/\s+/);
-        const suspectName = tokens.length > 2 ? tokens.slice(0, 2).join(' ') : tokens[0] || chunk;
-        unknownNames.push(suspectName);
       }
     }
 
@@ -2098,14 +2063,21 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
       return;
     }
 
+    if (formatIssues.length > 0) {
+      const err = formatIssues[0];
+      setUltimateSpoofError(err);
+      setInlineNotice(err);
+      return;
+    }
+
     if (missingMessages.length > 0) {
-      const err = `Add a message after: ${Array.from(new Set(missingMessages)).join(', ')}.`;
+      const err = `Add /Message/ after: ${Array.from(new Set(missingMessages)).join(', ')}.`;
       setUltimateSpoofError(err);
       return;
     }
 
     if (parsedEntries.length === 0) {
-      setUltimateSpoofError('No valid messages found. Format: Member Name message, Member Name message');
+      setUltimateSpoofError('Use format:\nGroup member\n/Message/');
       return;
     }
 
@@ -4532,9 +4504,8 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
                             setUltimateSpoofError(null);
                             setUltimateSpoofInput((prev) => {
                               const trimmed = prev.trimEnd();
-                              if (!trimmed) return `${member.name} `;
-                              const needsSep = !trimmed.endsWith(',') && !trimmed.endsWith('\n');
-                              return `${trimmed}${needsSep ? ', ' : ' '}${member.name} `;
+                              if (!trimmed) return `${member.name}\n/`;
+                              return `${trimmed}\n${member.name}\n/`;
                             });
                           }}
                           className={`px-2 py-1 rounded-full text-[10.5px] font-semibold flex items-center gap-1 shrink-0 transition-colors ${
@@ -4557,15 +4528,16 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
                 </div>
 
                 <div
-                  className={`px-2.5 py-2 rounded-xl text-[10.5px] leading-relaxed ${
+                  className={`px-2.5 py-2 rounded-xl text-[10.5px] leading-relaxed font-mono whitespace-pre-line ${
                     isDark ? 'bg-[#182229] text-zinc-300' : 'bg-emerald-50/70 text-zinc-700'
                   }`}
                 >
-                  Format: <span className="font-semibold text-emerald-400">Member Name message, Member Name message</span> (or separate by lines / <span className="font-semibold">:</span>). All names must match group members.
+                  <span className="font-sans font-semibold text-emerald-400">Format:</span>{'\n'}
+                  {'Group member\n/Message/\nGroup member\n/Message/'}
                 </div>
 
                 <textarea
-                  rows={5}
+                  rows={6}
                   value={ultimateSpoofInput}
                   onChange={(e) => {
                     setUltimateSpoofInput(e.target.value);
@@ -4573,10 +4545,10 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
                   }}
                   placeholder={
                     groupMembers.length >= 2
-                      ? `${groupMembers[0].name} Afa guys, ${groupMembers[1].name} We dey active!`
+                      ? `${groupMembers[0].name}\n/My guy! How far na?/\n${groupMembers[1].name}\n/We dey o, just active!/`
                       : groupMembers.length === 1
-                        ? `${groupMembers[0].name} Hello everyone!`
-                        : 'Group member name message, Group member name message'
+                        ? `${groupMembers[0].name}\n/Hello everyone!/`
+                        : 'Group member\n/Message/\nGroup member\n/Message/'
                   }
                   className={`w-full rounded-2xl p-3 text-xs leading-relaxed resize-none border focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
                     isDark
