@@ -5,28 +5,46 @@ import {
   ChevronLeft,
   ChevronRight,
   Cloud,
+  Image as ImageIcon,
   Mail,
-  User,
+  Smartphone,
   Sparkles,
+  User,
   X,
 } from 'lucide-react';
 import {
+  ActivateNewDeviceHardwareConfig,
   ICloudAccountProfile,
+  RESETTABLE_APP_GROUPS,
   completeICloudSetupAndActivate,
 } from '../lib/icloudSystem';
+import { formatChassisColorLabel } from '../lib/shopitDb';
+import { formatDeviceModelLabel } from '../lib/hardware';
 import { compressImageFileToDataUrl } from '../lib/facebookDb';
 
 export type IPhoneSetupOverlayMode =
   | { type: 'reset_loading'; keptAppIds: string[] }
   | { type: 'switching_icloud'; targetName: string }
-  | { type: 'setup_wizard'; source: 'reset' | 'add_icloud' };
+  | { type: 'switching_device'; targetLabel: string }
+  | { type: 'activate_select_apps'; device: ActivateNewDeviceHardwareConfig }
+  | { type: 'activate_loading'; keptAppIds: string[]; device: ActivateNewDeviceHardwareConfig }
+  | {
+      type: 'setup_wizard';
+      source: 'reset' | 'add_icloud' | 'activate_iphone';
+      device?: ActivateNewDeviceHardwareConfig;
+    };
 
 interface IPhoneSetupOverlayProps {
   mode: IPhoneSetupOverlayMode;
   onResetLoadingDone: () => void;
+  onConfirmActivateApps?: (keptAppIds: string[], device: ActivateNewDeviceHardwareConfig) => void;
+  onActivateLoadingDone?: (device: ActivateNewDeviceHardwareConfig) => void;
+  onCancelActivate?: () => void;
   onCompleteSetup: (profile: ICloudAccountProfile) => void;
   onCancelAddICloud?: () => void;
 }
+
+const ACTIVATE_APP_GROUPS = RESETTABLE_APP_GROUPS.filter((g) => g.id !== 'wallpaper');
 
 const AppleLogoSvg: React.FC<{ className?: string }> = ({ className = 'w-14 h-14' }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" className={className} xmlns="http://www.w3.org/2000/svg">
@@ -37,11 +55,15 @@ const AppleLogoSvg: React.FC<{ className?: string }> = ({ className = 'w-14 h-14
 export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
   mode,
   onResetLoadingDone,
+  onConfirmActivateApps,
+  onActivateLoadingDone,
+  onCancelActivate,
   onCompleteSetup,
   onCancelAddICloud,
 }) => {
   const [progress, setProgress] = useState(0);
   const [step, setStep] = useState<'icloud' | 'email' | 'email_name' | 'starting'>('icloud');
+  const [activateKeptAppIds, setActivateKeptAppIds] = useState<string[]>([]);
 
   // Setup Wizard Form Fields
   const [icloudName, setIcloudName] = useState('');
@@ -55,11 +77,19 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Loading progress bar for Reset or iCloud Switching
+  // Loading progress bar for Reset, Activate iPhone, or iCloud Switching
   useEffect(() => {
-    if (mode.type !== 'reset_loading' && mode.type !== 'switching_icloud') return;
+    if (
+      mode.type !== 'reset_loading' &&
+      mode.type !== 'activate_loading' &&
+      mode.type !== 'switching_icloud' &&
+      mode.type !== 'switching_device'
+    ) {
+      return;
+    }
     setProgress(4);
-    const totalMs = mode.type === 'reset_loading' ? 3200 : 1900;
+    const totalMs =
+      mode.type === 'reset_loading' || mode.type === 'activate_loading' ? 3200 : 1900;
     const started = Date.now();
     const interval = window.setInterval(() => {
       const elapsed = Date.now() - started;
@@ -69,14 +99,19 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
         window.clearInterval(interval);
         if (mode.type === 'reset_loading') {
           onResetLoadingDone();
+        } else if (mode.type === 'activate_loading') {
+          onActivateLoadingDone?.(mode.device);
         }
       }
     }, 50);
     return () => window.clearInterval(interval);
   }, [mode.type]);
 
-  // Reset wizard fields whenever setup_wizard starts
+  // Reset wizard fields whenever setup_wizard or activate_select_apps starts
   useEffect(() => {
+    if (mode.type === 'activate_select_apps') {
+      setActivateKeptAppIds([]);
+    }
     if (mode.type === 'setup_wizard') {
       setStep('icloud');
       setIcloudName('');
@@ -151,6 +186,7 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
     setProgress(8);
 
     const isAddICloud = mode.type === 'setup_wizard' && mode.source === 'add_icloud';
+    const newDeviceHardware = mode.type === 'setup_wizard' ? mode.device : undefined;
     const profilePromise = completeICloudSetupAndActivate({
       icloudName: icloudName.trim(),
       icloudEmail: icloudEmail.trim(),
@@ -158,6 +194,7 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
       mailName: cleanMailName,
       avatarDataUrl,
       resetAllAppsFirst: isAddICloud,
+      newDeviceHardware,
     });
 
     const totalMs = 2000;
@@ -178,16 +215,168 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
     onCompleteSetup(createdProfile);
   };
 
-  // 1. Apple Boot / Reset / Switching Loading Screen
-  if (mode.type === 'reset_loading' || mode.type === 'switching_icloud' || step === 'starting') {
+  // 0. Activate iPhone — App & Data Selection Interface (triggered when switching to purchased device)
+  if (mode.type === 'activate_select_apps') {
+    const colorLabel = formatChassisColorLabel(mode.device.color);
+    const modelLabel = formatDeviceModelLabel(mode.device.model);
+    const toggleActivateItem = (id: string) => {
+      setActivateKeptAppIds((prev) =>
+        prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+      );
+    };
+
+    return (
+      <div
+        id="activate_iphone_select_overlay"
+        className="absolute inset-0 z-[95] bg-[#F5F5F7] text-zinc-900 flex flex-col overflow-hidden"
+      >
+        <div className="pt-12 pb-3 px-4 bg-white/95 backdrop-blur-md border-b border-zinc-200 flex items-center justify-between shrink-0">
+          <button
+            id="activate_iphone_cancel_btn"
+            type="button"
+            onClick={onCancelActivate}
+            className="flex items-center gap-0.5 text-[#007AFF] text-xs font-semibold cursor-pointer"
+          >
+            <X className="w-4 h-4" /> Cancel
+          </button>
+          <h2 className="text-sm font-bold tracking-tight text-zinc-900">Activate iPhone</h2>
+          <div className="w-12" />
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5 pb-24">
+          <div className="bg-gradient-to-br from-zinc-900 via-zinc-950 to-slate-900 text-white rounded-2xl p-3.5 border border-zinc-800 shadow-md space-y-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
+                <Smartphone className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                  New Purchased Device
+                </p>
+                <h3 className="text-[13px] font-extrabold text-white truncate">
+                  {modelLabel} · {colorLabel} · {mode.device.storage}
+                </h3>
+              </div>
+            </div>
+            <p className="text-[10.5px] text-zinc-300 leading-snug">
+              Select which apps and data to keep and add to this new iPhone. Next, you&apos;ll sign in with an iCloud &amp; Email account.
+            </p>
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/10 text-[10px] text-amber-200 font-medium">
+              <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+              <span>A fresh new wallpaper will be applied automatically for this device.</span>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between px-1">
+            <span className="text-[10.5px] font-bold text-zinc-600">
+              Adding <span className="text-emerald-600">{activateKeptAppIds.length}</span> of{' '}
+              {ACTIVATE_APP_GROUPS.length} Apps
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActivateKeptAppIds(ACTIVATE_APP_GROUPS.map((g) => g.id))}
+                className="text-[10.5px] font-bold text-[#007AFF] cursor-pointer"
+              >
+                Select All
+              </button>
+              <span className="text-zinc-300">|</span>
+              <button
+                type="button"
+                onClick={() => setActivateKeptAppIds([])}
+                className="text-[10.5px] font-bold text-zinc-500 cursor-pointer"
+              >
+                Start Fresh
+              </button>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-zinc-200/80 divide-y divide-zinc-100 overflow-hidden shadow-2xs">
+            {ACTIVATE_APP_GROUPS.map((group) => {
+              const isAdded = activateKeptAppIds.includes(group.id);
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  onClick={() => toggleActivateItem(group.id)}
+                  className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left transition cursor-pointer ${
+                    isAdded ? 'bg-emerald-50/45' : 'hover:bg-zinc-50'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[12px] font-bold text-zinc-900 truncate">
+                        {group.name}
+                      </span>
+                      <span className="text-[10px] font-medium text-zinc-400">
+                        · {group.category}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-zinc-500 truncate mt-0.5">
+                      {group.description}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`text-[9.5px] font-bold uppercase ${
+                        isAdded ? 'text-emerald-600' : 'text-zinc-400'
+                      }`}
+                    >
+                      {isAdded ? 'Add' : 'Fresh'}
+                    </span>
+                    <div
+                      className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition ${
+                        isAdded
+                          ? 'bg-emerald-500 border-emerald-500 text-white'
+                          : 'border-zinc-300 bg-white'
+                      }`}
+                    >
+                      {isAdded && <Check className="w-3 h-3 stroke-[3]" />}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="absolute bottom-0 inset-x-0 p-3.5 pb-6 bg-white/95 backdrop-blur-md border-t border-zinc-200">
+          <button
+            id="activate_iphone_continue_btn"
+            type="button"
+            onClick={() => onConfirmActivateApps?.(activateKeptAppIds, mode.device)}
+            className="w-full py-3 rounded-2xl bg-[#007AFF] hover:bg-[#0066D6] text-white text-[13px] font-bold active:scale-[0.99] transition cursor-pointer shadow-sm flex items-center justify-center gap-1.5"
+          >
+            Continue Activate iPhone <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // 1. Apple Boot / Reset / Activate / Switching Loading Screen
+  if (
+    mode.type === 'reset_loading' ||
+    mode.type === 'activate_loading' ||
+    mode.type === 'switching_icloud' ||
+    mode.type === 'switching_device' ||
+    step === 'starting'
+  ) {
     const caption =
       mode.type === 'reset_loading'
         ? mode.keptAppIds.length > 0
           ? `Resetting iPhone (keeping ${mode.keptAppIds.length} selected ${mode.keptAppIds.length === 1 ? 'app' : 'apps'})...`
           : 'Erasing & Resetting iPhone...'
-        : mode.type === 'switching_icloud'
-          ? `Switching to ${mode.targetName}...`
-          : 'Starting your iPhone...';
+        : mode.type === 'activate_loading'
+          ? `Activating ${formatChassisColorLabel(mode.device.color)} ${formatDeviceModelLabel(mode.device.model)} (${mode.device.storage})...`
+          : mode.type === 'switching_device'
+            ? `Switching to ${mode.targetLabel}...`
+            : mode.type === 'switching_icloud'
+              ? `Switching to ${mode.targetName}...`
+              : mode.type === 'setup_wizard' && mode.source === 'activate_iphone'
+                ? `Finishing ${mode.device ? formatDeviceModelLabel(mode.device.model) : 'iPhone'} Activation...`
+                : 'Starting your iPhone...';
 
     return (
       <div className="absolute inset-0 z-[95] bg-black text-white flex flex-col items-center justify-center px-8 select-none">
@@ -203,7 +392,7 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
     );
   }
 
-  // 2. Post-Reset / Add iCloud Setup Assistant Wizard
+  // 2. Post-Reset / Add iCloud / Activate iPhone Setup Assistant Wizard
   const canCancel = mode.source === 'add_icloud' && !!onCancelAddICloud;
 
   return (

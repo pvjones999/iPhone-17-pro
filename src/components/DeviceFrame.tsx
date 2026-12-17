@@ -29,7 +29,123 @@ import {
   formatActionButtonSummary,
   FLASHLIGHT_STORAGE_KEY,
   FLASHLIGHT_UPDATED_EVENT,
+  PhoneChassisColor,
 } from '../lib/hardware';
+
+const FRONT_SIDE_FINISH_STYLES: Record<
+  PhoneChassisColor,
+  {
+    ringClass: string;
+    bezelBg: string;
+    bezelShadow: string;
+    leftBtnGradient: string;
+    leftBtnBorder: string;
+    rightBtnGradient: string;
+    rightBtnBorder: string;
+    actionBtnGradient: string;
+    actionBtnBorder: string;
+    actionAccentBar: string;
+    flipBtnClass: string;
+    flipIconClass: string;
+  }
+> = {
+  orange: {
+    ringClass: 'ring-[2px] ring-[#f07d3a]/85',
+    bezelBg:
+      'linear-gradient(90deg, rgba(242, 126, 56, 0.72) 0%, #1d120c 2.6%, #09090a 6.5%, #09090a 93.5%, #1d120c 97.4%, rgba(232, 110, 40, 0.72) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.9), inset 2px 0 3px rgba(255, 168, 108, 0.62), inset -2px 0 3px rgba(242, 124, 52, 0.62), inset 0 1.5px 2px rgba(255, 194, 146, 0.35)',
+    leftBtnGradient: 'from-[#f89e62] via-[#c75b21] to-[#6b2d0d]',
+    leftBtnBorder: 'border-[#ffbe8c]/55',
+    rightBtnGradient: 'from-[#f89e62] via-[#c75b21] to-[#6b2d0d]',
+    rightBtnBorder: 'border-[#ffbe8c]/55',
+    actionBtnGradient: 'from-[#ffae75] via-[#cf6125] to-[#6d2f0e]',
+    actionBtnBorder: 'border-[#ffc99e]/60',
+    actionAccentBar: 'bg-orange-100/70 group-hover:bg-orange-100',
+    flipBtnClass: 'border-orange-400/40 text-orange-100',
+    flipIconClass: 'text-orange-400',
+  },
+  skyblue: {
+    ringClass: 'ring-[2px] ring-[#74bef7]/85',
+    bezelBg:
+      'linear-gradient(90deg, rgba(122, 198, 255, 0.74) 0%, #0e1a26 2.6%, #090a0c 6.5%, #090a0c 93.5%, #0e1a26 97.4%, rgba(92, 174, 242, 0.74) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.9), inset 2px 0 3px rgba(176, 224, 255, 0.66), inset -2px 0 3px rgba(102, 184, 248, 0.66), inset 0 1.5px 2px rgba(210, 238, 255, 0.38)',
+    leftBtnGradient: 'from-[#b5e0ff] via-[#5fa7df] to-[#28547a]',
+    leftBtnBorder: 'border-[#cde9ff]/60',
+    rightBtnGradient: 'from-[#b5e0ff] via-[#5fa7df] to-[#28547a]',
+    rightBtnBorder: 'border-[#cde9ff]/60',
+    actionBtnGradient: 'from-[#c7e8ff] via-[#68afe6] to-[#2a5880]',
+    actionBtnBorder: 'border-[#daf0ff]/65',
+    actionAccentBar: 'bg-sky-100/75 group-hover:bg-sky-100',
+    flipBtnClass: 'border-sky-400/45 text-sky-100',
+    flipIconClass: 'text-sky-400',
+  },
+  silver: {
+    ringClass: 'ring-[2px] ring-[#d5dbe4]/85',
+    bezelBg:
+      'linear-gradient(90deg, rgba(226, 231, 238, 0.76) 0%, #1c1e22 2.6%, #09090b 6.5%, #09090b 93.5%, #1c1e22 97.4%, rgba(206, 212, 222, 0.76) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.88), inset 2px 0 3px rgba(255, 255, 255, 0.7), inset -2px 0 3px rgba(214, 220, 230, 0.65), inset 0 1.5px 2px rgba(255, 255, 255, 0.44)',
+    leftBtnGradient: 'from-[#f4f6f9] via-[#b0b7c2] to-[#565d68]',
+    leftBtnBorder: 'border-white/60',
+    rightBtnGradient: 'from-[#f4f6f9] via-[#b0b7c2] to-[#565d68]',
+    rightBtnBorder: 'border-white/60',
+    actionBtnGradient: 'from-[#ffffff] via-[#bcc3ce] to-[#5c636e]',
+    actionBtnBorder: 'border-white/70',
+    actionAccentBar: 'bg-white/80 group-hover:bg-white',
+    flipBtnClass: 'border-zinc-300/45 text-zinc-100',
+    flipIconClass: 'text-zinc-300',
+  },
+  lightgold: {
+    ringClass: 'ring-[2px] ring-[#e4d5a5]/85',
+    bezelBg:
+      'linear-gradient(90deg, rgba(226, 210, 158, 0.78) 0%, #231f13 2.6%, #09090b 6.5%, #09090b 93.5%, #231f13 97.4%, rgba(212, 194, 138, 0.78) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.88), inset 2px 0 3px rgba(255, 248, 224, 0.72), inset -2px 0 3px rgba(216, 198, 144, 0.65), inset 0 1.5px 2px rgba(255, 250, 232, 0.44)',
+    leftBtnGradient: 'from-[#fff7df] via-[#cbb67b] to-[#685a32]',
+    leftBtnBorder: 'border-[#faefc7]/65',
+    rightBtnGradient: 'from-[#fff7df] via-[#cbb67b] to-[#685a32]',
+    rightBtnBorder: 'border-[#faefc7]/65',
+    actionBtnGradient: 'from-[#fff9e8] via-[#d4bf85] to-[#6f6036]',
+    actionBtnBorder: 'border-[#fff2cc]/70',
+    actionAccentBar: 'bg-amber-100/80 group-hover:bg-amber-100',
+    flipBtnClass: 'border-amber-200/45 text-amber-50',
+    flipIconClass: 'text-amber-300',
+  },
+  cloudwhite: {
+    ringClass: 'ring-[2px] ring-[#eef2f7]/85',
+    bezelBg:
+      'linear-gradient(90deg, rgba(238, 242, 248, 0.8) 0%, #22252b 2.6%, #09090b 6.5%, #09090b 93.5%, #22252b 97.4%, rgba(226, 232, 240, 0.8) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.88), inset 2px 0 3px rgba(255, 255, 255, 0.76), inset -2px 0 3px rgba(226, 232, 240, 0.68), inset 0 1.5px 2px rgba(255, 255, 255, 0.5)',
+    leftBtnGradient: 'from-[#ffffff] via-[#d2d8e2] to-[#68707d]',
+    leftBtnBorder: 'border-white/70',
+    rightBtnGradient: 'from-[#ffffff] via-[#d2d8e2] to-[#68707d]',
+    rightBtnBorder: 'border-white/70',
+    actionBtnGradient: 'from-[#ffffff] via-[#dce1ea] to-[#707886]',
+    actionBtnBorder: 'border-white/75',
+    actionAccentBar: 'bg-white/85 group-hover:bg-white',
+    flipBtnClass: 'border-slate-200/50 text-white',
+    flipIconClass: 'text-slate-200',
+  },
+  spaceblack: {
+    ringClass: 'ring-[2px] ring-[#3b3d44]/90',
+    bezelBg:
+      'linear-gradient(90deg, rgba(64, 67, 74, 0.85) 0%, #16171a 2.6%, #070709 6.5%, #070709 93.5%, #16171a 97.4%, rgba(56, 59, 66, 0.85) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.92), inset 2px 0 3px rgba(140, 144, 156, 0.36), inset -2px 0 3px rgba(110, 114, 126, 0.32), inset 0 1.5px 2px rgba(160, 164, 176, 0.22)',
+    leftBtnGradient: 'from-[#52555d] via-[#24262b] to-[#0a0b0d]',
+    leftBtnBorder: 'border-zinc-500/45',
+    rightBtnGradient: 'from-[#52555d] via-[#24262b] to-[#0a0b0d]',
+    rightBtnBorder: 'border-zinc-500/45',
+    actionBtnGradient: 'from-[#5b5e67] via-[#282a30] to-[#0b0c0e]',
+    actionBtnBorder: 'border-zinc-500/50',
+    actionAccentBar: 'bg-zinc-300/65 group-hover:bg-zinc-200',
+    flipBtnClass: 'border-zinc-500/50 text-zinc-200',
+    flipIconClass: 'text-zinc-400',
+  },
+};
 
 type PasscodeFormat = '4-digit' | '6-digit' | 'custom-numeric' | 'custom-alphanumeric';
 
@@ -208,10 +324,23 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
   const [activeIslandNotif, setActiveIslandNotif] = useState<{ id: string; title: string; body: string } | null>(null);
   const islandNotifTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isShowingBack, setIsShowingBack] = useState(false);
+  const [use3DFlipStage, setUse3DFlipStage] = useState(false);
+
+  useEffect(() => {
+    if (isShowingBack) {
+      setUse3DFlipStage(true);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setUse3DFlipStage(false);
+    }, 920);
+    return () => clearTimeout(timer);
+  }, [isShowingBack]);
 
   useEffect(() => {
     const handleToggleBack = (e: Event) => {
       const ce = e as CustomEvent<{ showBack?: boolean }>;
+      setUse3DFlipStage(true);
       if (ce.detail && typeof ce.detail.showBack === 'boolean') {
         setIsShowingBack(ce.detail.showBack);
       } else {
@@ -435,8 +564,10 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
   const wasInitiallyChargingRef = useRef(battery.isCharging);
   const [hasInteractedCharging, setHasInteractedCharging] = useState(false);
 
-  // Hardware Profile (Standard vs iPhone 17 Pro) & Action Button Config
-  const { isIPhone17Pro, actionButtonConfig } = useHardwareState();
+  // Hardware Profile (Standard vs iPhone 17 Pro vs iPhone 17 Air), Chassis Color & Action Button Config
+  const { deviceModel, isIPhone17Pro, isIPhone17Air, actionButtonConfig, chassisColor } = useHardwareState();
+  const isModernShell = isIPhone17Pro || isIPhone17Air;
+  const sideFinish = FRONT_SIDE_FINISH_STYLES[chassisColor] || FRONT_SIDE_FINISH_STYLES.orange;
   const [isFlashlightOn, setIsFlashlightOn] = useState<boolean>(
     () => localStorage.getItem(FLASHLIGHT_STORAGE_KEY) === 'true'
   );
@@ -782,6 +913,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
       if (!targetEl) return;
       const result = await captureScreenToJpegBlob(targetEl, {
         ignoreControlCenter: fromControlCenter,
+        ignoreDynamicIsland: true,
       });
       if (!result) return;
 
@@ -1255,26 +1387,34 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
       {/* 3D Perspective Stage allowing smooth 180-degree hardware flip to inspect Back of iPhone */}
       <div
         className={`relative shrink-0 transition-all duration-300 ${
-          isIPhone17Pro ? 'w-[413px] h-[872px]' : 'w-[390px] h-[844px]'
+          isModernShell ? 'w-[413px] h-[872px]' : 'w-[390px] h-[844px]'
         }`}
-        style={{ perspective: 1800 }}
+        style={use3DFlipStage ? { perspective: 1800 } : undefined}
       >
         <motion.div
-          animate={{ rotateY: isShowingBack ? 180 : 0 }}
+          animate={use3DFlipStage ? { rotateY: isShowingBack ? 180 : 0 } : undefined}
           transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
-          style={{ transformStyle: 'preserve-3d' }}
+          style={
+            use3DFlipStage
+              ? { transformStyle: 'preserve-3d' }
+              : { transformStyle: 'flat', transform: 'none' }
+          }
           className="relative w-full h-full"
           id="iphone_chassis_assembly"
-          data-device-model={isIPhone17Pro ? 'iPhone17Pro' : 'standard'}
+          data-device-model={deviceModel}
         >
           {/* FRONT FACE OF IPHONE */}
           <div
             className="relative w-full h-full"
-            style={{
-              backfaceVisibility: 'hidden',
-              WebkitBackfaceVisibility: 'hidden',
-              pointerEvents: isShowingBack ? 'none' : 'auto',
-            }}
+            style={
+              use3DFlipStage
+                ? {
+                    backfaceVisibility: 'hidden',
+                    WebkitBackfaceVisibility: 'hidden',
+                    pointerEvents: isShowingBack ? 'none' : 'auto',
+                  }
+                : undefined
+            }
           >
         {/* Phone Left Hardware Buttons (Mute, Volume Up, Volume Down) */}
         <div className="absolute -left-[6px] top-36 flex flex-col gap-3.5 z-20 items-end">
@@ -1304,10 +1444,10 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
             className="group relative flex items-center justify-end py-1 pl-3 pr-0 -ml-3 cursor-pointer focus:outline-none"
           >
             <span
-              className={`w-[6px] h-[30px] rounded-l-[4px] border-y border-l border-zinc-500/50 shadow-[-2px_0_6px_rgba(0,0,0,0.75)] transition-transform duration-100 group-active:translate-x-[1.5px] flex items-center justify-center ${
+              className={`w-[6px] h-[30px] rounded-l-[4px] border-y border-l ${sideFinish.leftBtnBorder} shadow-[-2px_0_6px_rgba(0,0,0,0.75)] transition-transform duration-100 group-active:translate-x-[1.5px] flex items-center justify-center ${
                 isMuted
-                  ? 'bg-gradient-to-r from-rose-500/80 via-zinc-600 to-zinc-800'
-                  : 'bg-gradient-to-r from-zinc-500 via-zinc-600 to-zinc-800'
+                  ? 'bg-gradient-to-r from-rose-500/85 via-zinc-600 to-zinc-800'
+                  : `bg-gradient-to-r ${sideFinish.leftBtnGradient}`
               }`}
             />
           </button>
@@ -1325,7 +1465,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
             title="Volume Up"
             className="group relative flex items-center justify-end py-0.5 pl-3 pr-0 -ml-3 cursor-pointer focus:outline-none"
           >
-            <span className="w-[6px] h-[52px] rounded-l-[4px] bg-gradient-to-r from-zinc-500 via-zinc-600 to-zinc-800 border-y border-l border-zinc-500/40 shadow-[-2px_0_6px_rgba(0,0,0,0.75)] transition-transform duration-100 group-active:translate-x-[1.5px]" />
+            <span className={`w-[6px] h-[52px] rounded-l-[4px] bg-gradient-to-r ${sideFinish.leftBtnGradient} border-y border-l ${sideFinish.leftBtnBorder} shadow-[-2px_0_6px_rgba(0,0,0,0.75)] transition-transform duration-100 group-active:translate-x-[1.5px]`} />
           </button>
 
           {/* Volume Down */}
@@ -1341,14 +1481,14 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
             title="Volume Down"
             className="group relative flex items-center justify-end py-0.5 pl-3 pr-0 -ml-3 cursor-pointer focus:outline-none"
           >
-            <span className="w-[6px] h-[52px] rounded-l-[4px] bg-gradient-to-r from-zinc-500 via-zinc-600 to-zinc-800 border-y border-l border-zinc-500/40 shadow-[-2px_0_6px_rgba(0,0,0,0.75)] transition-transform duration-100 group-active:translate-x-[1.5px]" />
+            <span className={`w-[6px] h-[52px] rounded-l-[4px] bg-gradient-to-r ${sideFinish.leftBtnGradient} border-y border-l ${sideFinish.leftBtnBorder} shadow-[-2px_0_6px_rgba(0,0,0,0.75)] transition-transform duration-100 group-active:translate-x-[1.5px]`} />
           </button>
         </div>
 
         {/* Phone Right Hardware Buttons (Power / Side Button + iPhone 17 Pro Elongated Action/Capture Button) */}
         <div
           className={`absolute -right-[6px] z-20 flex flex-col items-start ${
-            isIPhone17Pro ? 'top-44 gap-7' : 'top-52'
+            isModernShell ? 'top-44 gap-7' : 'top-52'
           }`}
         >
           <button
@@ -1382,15 +1522,13 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
             className="group relative flex items-center justify-start py-1 pr-3 pl-0 -mr-3 cursor-pointer focus:outline-none"
           >
             <span
-              className={`w-[6px] rounded-r-[4px] border-y border-r shadow-[2px_0_6px_rgba(0,0,0,0.75)] transition-transform duration-100 group-active:-translate-x-[1.5px] ${
-                isIPhone17Pro
-                  ? 'h-[76px] bg-gradient-to-l from-[#a69a8e] via-[#6e6760] to-[#3f3a36] border-[#d2c5b7]/45'
-                  : 'h-[80px] bg-gradient-to-l from-zinc-500 via-zinc-600 to-zinc-800 border-zinc-500/45'
+              className={`w-[6px] rounded-r-[4px] border-y border-r ${sideFinish.rightBtnBorder} bg-gradient-to-l ${sideFinish.rightBtnGradient} shadow-[2px_0_6px_rgba(0,0,0,0.75)] transition-transform duration-100 group-active:-translate-x-[1.5px] ${
+                isModernShell ? 'h-[76px]' : 'h-[80px]'
               }`}
             />
           </button>
 
-          {isIPhone17Pro && (
+          {isModernShell && (
             <button
               id="hardware_action_btn"
               type="button"
@@ -1399,35 +1537,37 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
               title={`Action Button: ${formatActionButtonSummary(actionButtonConfig)}`}
               className="group relative flex items-center justify-start py-1 pr-3 pl-0 -mr-3 cursor-pointer focus:outline-none"
             >
-              <span className="w-[7px] h-[108px] rounded-r-[5px] bg-gradient-to-l from-amber-300/85 via-[#8e8276] to-[#3f3a36] border-y border-r border-amber-200/55 shadow-[2px_0_10px_rgba(245,158,11,0.28),2px_0_6px_rgba(0,0,0,0.8)] transition-transform duration-100 group-active:-translate-x-[2px] flex flex-col items-center justify-center">
-                <span className="w-[2px] h-10 rounded-full bg-amber-100/60 group-hover:bg-amber-100 transition-colors" />
+              <span className={`w-[7px] h-[108px] rounded-r-[5px] bg-gradient-to-l ${sideFinish.actionBtnGradient} border-y border-r ${sideFinish.actionBtnBorder} shadow-[2px_0_10px_rgba(0,0,0,0.45),2px_0_6px_rgba(0,0,0,0.8)] transition-transform duration-100 group-active:-translate-x-[2px] flex flex-col items-center justify-center`}>
+                <span className={`w-[2px] h-10 rounded-full transition-colors ${sideFinish.actionAccentBar}`} />
               </span>
             </button>
           )}
         </div>
 
-        {/* Main Bezel Body */}
+        {/* Main Bezel Body — outer edges subtly reflect the phone back color on the sides */}
         <div
           id="iphone17_bezel"
-          className={`relative transition-all duration-300 flex flex-col overflow-hidden ${
-            isIPhone17Pro
-              ? 'w-[413px] h-[872px] rounded-[56px] p-[10px] bg-gradient-to-b from-[#2b2019] via-[#121010] to-[#231914] shadow-[0_0_90px_rgba(0,0,0,0.9),inset_0_0_2px_rgba(255,190,145,0.55)] ring-2 ring-[#e87735]/75'
-              : 'w-[390px] h-[844px] rounded-[55px] p-[12px] bg-black shadow-[0_0_80px_rgba(0,0,0,0.8),inset_0_0_2px_rgba(255,255,255,0.4)] ring-1 ring-zinc-800'
+          className={`relative transition-all duration-300 flex flex-col overflow-hidden ${sideFinish.ringClass} ${
+            isModernShell
+              ? 'w-[413px] h-[872px] rounded-[62px] p-[5px]'
+              : 'w-[390px] h-[844px] rounded-[60px] p-[5px]'
           }`}
-          style={{ boxSizing: 'border-box' }}
+          style={{
+            boxSizing: 'border-box',
+            background: sideFinish.bezelBg,
+            boxShadow: sideFinish.bezelShadow,
+          }}
         >
-          {/* Screen Content Capsule — concentric border-radius & strict overflow clipping prevent sharp corners from bleeding out */}
+          {/* Screen Content Capsule — concentric border-radius & overflow clipping without mask/3D layers blocking touch scroll */}
           <div
             ref={screenContainerRef}
             id="iphone17_screen"
-            className={`relative w-full h-full overflow-hidden isolate flex flex-col select-none ${
-              isIPhone17Pro ? 'rounded-[46px]' : 'rounded-[43px]'
+            className={`relative w-full h-full overflow-hidden flex flex-col select-none ${
+              isModernShell ? 'rounded-[57px]' : 'rounded-[55px]'
             }`}
             style={{
               ...getWallpaperStyle(wallpaper),
               transition: 'background 0.5s ease-in-out',
-              transform: 'translateZ(0)',
-              WebkitMaskImage: '-webkit-radial-gradient(white, black)',
             }}
           >
             {/* Dedicated full-bleed Home Screen wallpaper layer */}
@@ -1457,7 +1597,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
 
               return (
                 <div
-                  className={`absolute top-0 inset-x-0 h-11 px-6 flex justify-between items-center z-[124] bg-transparent ${statusBarColorClass} font-sans text-[11px] select-none pointer-events-none`}
+                  className={`absolute top-[15px] inset-x-0 h-[34px] px-7 flex justify-between items-center z-[124] bg-transparent ${statusBarColorClass} font-sans text-[11px] select-none pointer-events-none`}
                 >
                   {/* Top-Left Time Trigger Zone (Tap or Swipe Down to open Control Center on Lock Screen or Unlocked) */}
                   <button
@@ -1487,13 +1627,13 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                     }}
                     aria-label="Open Control Center"
                     title="Tap or swipe down for Control Center"
-                    className="pointer-events-auto min-w-[64px] min-h-[38px] px-2 pt-2 flex items-center justify-start font-semibold tracking-tight tabular-nums cursor-pointer active:opacity-70 transition-opacity focus:outline-none"
+                    className="pointer-events-auto min-w-[64px] min-h-[34px] px-2 flex items-center justify-start font-semibold tracking-tight tabular-nums cursor-pointer active:opacity-70 transition-opacity focus:outline-none"
                   >
                     <StatusBarClock />
                   </button>
 
                   {/* Top-Right Status Icons (Modern iOS Cellular, Wi-Fi & Rounded-Pill Battery) */}
-                  <div className="flex items-center gap-1.5 mt-2 pointer-events-none" id="statusbar_icons">
+                  <div className="flex items-center gap-1.5 pointer-events-none" id="statusbar_icons">
                     {airplaneMode ? (
                       <Plane id="statusbar_airplane_icon" className={`w-3.5 h-3.5 ${iconColorClass}`} />
                     ) : (
@@ -1675,7 +1815,10 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
 
             {/* Dynamic Island Container dead-centered at the top (single persistent capsule for silky Apple morph transitions) */}
             {screenMode !== 'off' && (
-              <div className="absolute top-[9px] left-1/2 -translate-x-1/2 flex items-start justify-center z-[125] pointer-events-none">
+              <div
+                id="dynamic_island_container"
+                className="absolute top-[15px] left-1/2 -translate-x-1/2 flex items-start justify-center z-[125] pointer-events-none"
+              >
                 <motion.div
                   id="dynamic_island"
                   initial={false}
@@ -2101,7 +2244,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
             )}
 
             {/* Core Embedded Operating System Screen Area */}
-            <div className="flex-1 w-full h-full relative z-10 overflow-hidden rounded-[inherit] flex flex-col justify-between" id="active_app_viewport">
+            <div className="flex-1 min-h-0 w-full h-full relative z-10 overflow-hidden rounded-[inherit] flex flex-col justify-between" id="active_app_viewport">
               {children}
             </div>
 
@@ -2654,7 +2797,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
               transition={{ type: 'spring', stiffness: 280, damping: 26 }}
               aria-label="Plugged-in Charger Cable"
               className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-10 flex flex-col items-center ${
-                isIPhone17Pro ? 'top-[869px]' : 'top-[841px]'
+                isModernShell ? 'top-[869px]' : 'top-[841px]'
               }`}
             >
               {/* Subtle metallic USB-C lip seated against bottom bezel port */}
@@ -2693,9 +2836,9 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
         </AnimatePresence>
           </div>
 
-          {/* BACK FACE OF IPHONE (Cosmic Orange iPhone 17 Pro Max Design) */}
+          {/* BACK FACE OF IPHONE */}
           <div
-            className="absolute inset-0 w-full h-full"
+            className={`absolute inset-0 w-full h-full ${use3DFlipStage ? '' : 'hidden pointer-events-none'}`}
             style={{
               transform: 'rotateY(180deg)',
               backfaceVisibility: 'hidden',
@@ -2705,8 +2848,13 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
           >
             <IPhoneBackView
               isIPhone17Pro={isIPhone17Pro}
+              deviceModel={deviceModel}
+              chassisColor={chassisColor}
               isFlashlightOn={isFlashlightOn}
-              onFlipToFront={() => setIsShowingBack(false)}
+              onFlipToFront={() => {
+                setUse3DFlipStage(true);
+                setIsShowingBack(false);
+              }}
             />
           </div>
         </motion.div>
@@ -2723,9 +2871,9 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
             exit={{ opacity: 0, y: 12 }}
             transition={{ duration: 0.28, ease: IOS_GPU_EASE }}
             onClick={() => setIsShowingBack(false)}
-            className="mt-6 px-5 py-2.5 min-h-[44px] rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-orange-400/40 text-orange-100 text-xs font-semibold tracking-wide flex items-center gap-2 shadow-[0_10px_28px_rgba(0,0,0,0.55)] cursor-pointer active:scale-95 transition-transform"
+            className={`mt-6 px-5 py-2.5 min-h-[44px] rounded-full bg-zinc-900/90 hover:bg-zinc-800 border ${sideFinish.flipBtnClass} text-xs font-semibold tracking-wide flex items-center gap-2 shadow-[0_10px_28px_rgba(0,0,0,0.55)] cursor-pointer active:scale-95 transition-transform`}
           >
-            <RotateCw className="w-3.5 h-3.5 text-orange-400" />
+            <RotateCw className={`w-3.5 h-3.5 ${sideFinish.flipIconClass}`} />
             <span>Flip Back to Screen</span>
           </motion.button>
         )}

@@ -4,7 +4,14 @@ import {
   CreditCard, Wallet, Send, User, Copy, Moon, Sun, ArrowLeft, RefreshCw, X, HelpCircle,
   Globe, ShieldCheck, Download, Layers, CheckCircle, AlertCircle
 } from 'lucide-react';
-import { createShopitProductInIDB, buyShopitProductsInIDB } from '../lib/shopitDb';
+import {
+  createShopitProductInIDB,
+  buyShopitProductsInIDB,
+  createShopitDeliveryOrderFromPurchase,
+  formatShopitOrderLineSummary,
+  SHOPIT_DELIVERY_FEE_USD,
+} from '../lib/shopitDb';
+import { getSimulatedTime } from '../lib/time';
 
 interface PolynationalAppProps {
   systemTime: Date;
@@ -841,33 +848,47 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
           addLog(`Shopit Admin: Registered product ${pendingPayment.pendingProduct.name}.`);
         } else if (pendingPayment.items && pendingPayment.items.length > 0) {
           buyShopitProductsInIDB(pendingPayment.items).catch(console.error);
-
           localStorage.setItem('shopit_cart', JSON.stringify([]));
-          
-          const existingInventoryStr = localStorage.getItem('storage_inventory') || '[]';
-          let existingInventory: any[] = [];
-          try {
-            existingInventory = JSON.parse(existingInventoryStr);
-          } catch (e) {}
 
-          const boughtItems = pendingPayment.items.map((it: any) => {
-            const itemPriceVal = it.usdPrice !== undefined ? it.usdPrice : (it.price || 0);
-            return {
-              ...it,
-              id: 'inv_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
-              purchaseDate: systemTime.toLocaleDateString() + ' ' + systemTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-              paidPriceText: `$${itemPriceVal}`,
-              purchasePrice: itemPriceVal,
-              purchaseCurrency: 'USD',
-              quantity: it.quantity || 1
-            };
+          const deliveryFee =
+            typeof pendingPayment.deliveryFee === 'number'
+              ? pendingPayment.deliveryFee
+              : SHOPIT_DELIVERY_FEE_USD;
+          const subtotal =
+            typeof pendingPayment.subtotal === 'number'
+              ? pendingPayment.subtotal
+              : Math.max(0, Number((amt - deliveryFee).toFixed(2)));
+
+          const order = createShopitDeliveryOrderFromPurchase({
+            items: pendingPayment.items,
+            currency: 'USD',
+            subtotal,
+            deliveryFee,
+            totalPaid: amt,
+            paymentMethod: 'Polynational Wire Transfer',
+            nowSim: getSimulatedTime(),
           });
 
-          const updatedInventory = [...existingInventory, ...boughtItems];
-          localStorage.setItem('storage_inventory', JSON.stringify(updatedInventory));
+          window.dispatchEvent(
+            new CustomEvent('send_virtual_mail', {
+              detail: {
+                sender: 'Shopit International',
+                senderEmail: 'orders@shopit.com',
+                senderPhoto: '🌍',
+                toName: localStorage.getItem('mail_user_name') || 'Customer',
+                toEmail: localStorage.getItem('mail_user_email') || 'princeetim37@gmail.com',
+                subject: `Shopit International Order Confirmed (${order.orderNumber})`,
+                preview: `Paid $${amt.toLocaleString()} (incl. $${deliveryFee.toFixed(2)} delivery). Ships to Nigeria in ${order.shipToNigeriaDays} days.`,
+                body: `Thank you for your Shopit International order!\n\nOrder Number: ${order.orderNumber}\nPayment Method: Polynational Wire ($)\nSubtotal: $${subtotal.toLocaleString()}\nDelivery Fee: $${deliveryFee.toFixed(2)}\nTotal Paid: $${amt.toLocaleString()}\n\nItems Ordered:\n${formatShopitOrderLineSummary(pendingPayment.items)}\n\nShipping Schedule:\n1. International transit to Nigeria: ${order.shipToNigeriaDays} days (an email will notify you upon arrival in Nigeria).\n2. Local delivery countdown (${order.deliveryWorkingDays} working days, excluding weekends) starts after arrival in Nigeria.`,
+              },
+            })
+          );
 
-          onTriggerNotification("Shopit Store", `Pay Complete! Checked out ${boughtItems.length} items. Added to Storage inventory!`);
-          addLog(`Shopit: Checkout complete! Pushed items to Storage Inventory.`);
+          onTriggerNotification(
+            "Shopit Store",
+            `Order ${order.orderNumber} confirmed! Shipping to Nigeria in ${order.shipToNigeriaDays} days.`
+          );
+          addLog(`Shopit: International checkout complete (Order ${order.orderNumber}).`);
         }
 
         if (setPendingPayment) {
@@ -877,7 +898,6 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
 
         // Dispatch events so components reload
         window.dispatchEvent(new Event('shopit_cart_updated'));
-        window.dispatchEvent(new Event('storage_inventory_updated'));
       }
 
       // Reset
@@ -2084,33 +2104,48 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
                   } else if (pendingPayment.items && pendingPayment.items.length > 0) {
                     buyShopitProductsInIDB(pendingPayment.items).catch(console.error);
 
-                    const existingInventoryStr = localStorage.getItem('storage_inventory') || '[]';
-                    let existingInventory: any[] = [];
-                    try {
-                      existingInventory = JSON.parse(existingInventoryStr);
-                    } catch (e) {}
+                    const deliveryFee =
+                      typeof pendingPayment.deliveryFee === 'number'
+                        ? pendingPayment.deliveryFee
+                        : SHOPIT_DELIVERY_FEE_USD;
+                    const subtotal =
+                      typeof pendingPayment.subtotal === 'number'
+                        ? pendingPayment.subtotal
+                        : Math.max(0, Number((paymentCost - deliveryFee).toFixed(2)));
 
-                    const boughtItems = pendingPayment.items.map((it: any) => {
-                      const itemPriceVal = it.usdPrice !== undefined ? it.usdPrice : (it.price || 0);
-                      return {
-                        ...it,
-                        id: 'inv_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
-                        purchaseDate: systemTime.toLocaleDateString() + ' ' + systemTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                        paidPriceText: `$${itemPriceVal}`,
-                        purchasePrice: itemPriceVal,
-                        purchaseCurrency: 'USD',
-                        quantity: it.quantity || 1
-                      };
+                    const order = createShopitDeliveryOrderFromPurchase({
+                      items: pendingPayment.items,
+                      currency: 'USD',
+                      subtotal,
+                      deliveryFee,
+                      totalPaid: paymentCost,
+                      paymentMethod: 'Polynational Swiss Pay',
+                      nowSim: getSimulatedTime(),
                     });
-
-                    const updatedInventory = [...existingInventory, ...boughtItems];
-                    localStorage.setItem('storage_inventory', JSON.stringify(updatedInventory));
 
                     // Clear cart
                     localStorage.setItem('shopit_cart', JSON.stringify([]));
 
-                    onTriggerNotification("Polynational Swiss Wire", `Authorized! Checked out ${boughtItems.length} items. Added to Storage Inventory!`);
-                    addLog(`Shopit: Checkout complete inside Polynational elite wire for $${paymentCost}`);
+                    window.dispatchEvent(
+                      new CustomEvent('send_virtual_mail', {
+                        detail: {
+                          sender: 'Shopit International',
+                          senderEmail: 'orders@shopit.com',
+                          senderPhoto: '🌍',
+                          toName: localStorage.getItem('mail_user_name') || 'Customer',
+                          toEmail: localStorage.getItem('mail_user_email') || 'princeetim37@gmail.com',
+                          subject: `Shopit International Order Confirmed (${order.orderNumber})`,
+                          preview: `Paid $${paymentCost.toLocaleString()} (incl. $${deliveryFee.toFixed(2)} delivery). Ships to Nigeria in ${order.shipToNigeriaDays} days.`,
+                          body: `Thank you for your Shopit International order!\n\nOrder Number: ${order.orderNumber}\nPayment Method: Polynational Swiss Pay ($)\nSubtotal: $${subtotal.toLocaleString()}\nDelivery Fee: $${deliveryFee.toFixed(2)}\nTotal Paid: $${paymentCost.toLocaleString()}\n\nItems Ordered:\n${formatShopitOrderLineSummary(pendingPayment.items)}\n\nShipping Schedule:\n1. International transit to Nigeria: ${order.shipToNigeriaDays} days (an email will notify you upon arrival in Nigeria).\n2. Local delivery countdown (${order.deliveryWorkingDays} working days, excluding weekends) starts after arrival in Nigeria.`,
+                        },
+                      })
+                    );
+
+                    onTriggerNotification(
+                      "Polynational Swiss Wire",
+                      `Paid $${paymentCost.toLocaleString()}! Order ${order.orderNumber} ships to Nigeria in ${order.shipToNigeriaDays} days.`
+                    );
+                    addLog(`Shopit: Checkout complete inside Polynational for $${paymentCost} (Order ${order.orderNumber})`);
                   }
 
                   // Reset payment
@@ -2121,10 +2156,8 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
 
                   // Dispatch events as well
                   window.dispatchEvent(new Event('shopit_cart_updated'));
-                  window.dispatchEvent(new Event('storage_inventory_updated'));
 
                   setIsProcessingOverlay(false);
-                  alert(`✓ Wire Transferred Successfully!\n$${paymentCost} authorized from World Elite Swiss Portfolios.`);
                 }, 2000);
               }}
               className="w-full py-3.5 bg-gradient-to-r from-amber-600 to-amber-500 text-slate-950 font-black text-xs uppercase tracking-widest rounded-2xl shadow-lg transition active:scale-97 cursor-pointer text-center"

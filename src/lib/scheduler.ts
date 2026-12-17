@@ -18,6 +18,7 @@ import {
   checkAndCompletePendingToolsCheckout,
   checkToolsScheduledDeliveries,
 } from './toolsCom';
+import { processShopitDeliveriesTick } from './shopitDb';
 
 /**
  * Throttled / change-only localStorage setter:
@@ -153,6 +154,9 @@ export function startOsBackgroundScheduler(
       // 3a-iv. tools.com MoniPay checkout verification & scheduled website delivery
       checkAndCompletePendingToolsCheckout();
       checkToolsScheduledDeliveries(nowSim);
+
+      // 3a-v. Shopit USD arrival in Nigeria & working-day local delivery lifecycle
+      processShopitDeliveriesTick(nowSim);
 
       const metaTick = processMetaBusinessSuiteAdsTick(nowSim);
       if (metaTick.newMessages.length > 0) {

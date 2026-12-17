@@ -15,9 +15,32 @@ import {
   SHOPIT_PRODUCTS_IDB_KEY,
   SHOPIT_PRODUCTS_UPDATED_EVENT,
   ShopitProduct,
+  ensureBaseDeviceInStorage,
   readShopitProductsFromIDB,
   saveShopitProductsToIDB,
 } from './shopitDb';
+import {
+  DEVICE_MODEL_UPDATED_EVENT,
+  DEVICE_NAME_CUSTOM_KEY,
+  DEVICE_NAME_STORAGE_KEY,
+  DEVICE_NAME_UPDATED_EVENT,
+  DEVICE_STORAGE_UPDATED_EVENT,
+  DeviceModel,
+  DeviceStorageCapacity,
+  PHONE_CHASSIS_COLOR_UPDATED_EVENT,
+  PhoneChassisColor,
+  formatDefaultDeviceName,
+  isDeviceNameCustomized,
+  readDeviceModel,
+  readDeviceStorage,
+  readPhoneChassisColor,
+  setDeviceModel,
+  setDeviceName,
+  setDeviceStorage,
+  setPhoneChassisColor,
+  toDeviceModel,
+} from './hardware';
+import { pickNewDistinctWallpaper } from './wallpaper';
 
 export const ICLOUD_ACCOUNTS_KEY = 'ios_icloud_accounts_v1';
 export const ICLOUD_ACTIVE_ID_KEY = 'ios_icloud_active_id_v1';
@@ -310,6 +333,51 @@ export function getActiveICloudAccountId(): string | null {
   }
 }
 
+export function isUsableStorageDevice(item: any): boolean {
+  return Boolean(
+    item &&
+      typeof item === 'object' &&
+      item.category === 'Electronics' &&
+      item.electronicsSubType === 'device' &&
+      item.deviceUsability === 'usable'
+  );
+}
+
+export function readStorageInventoryLS(): any[] {
+  try {
+    const raw = localStorage.getItem('storage_inventory');
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => x && typeof x === 'object') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeStorageInventorySynced(inv: any[]): void {
+  try {
+    localStorage.setItem('storage_inventory', JSON.stringify(inv));
+  } catch {
+    // ignore quota error
+  }
+  void setHeavyItem('storage_inventory', inv).catch(() => {});
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('storage_inventory_updated'));
+  }
+}
+
+export function ensureBaseDeviceSeededInStorage(accountId?: string | null): any[] {
+  const current = readStorageInventoryLS();
+  const { list, changed } = ensureBaseDeviceInStorage(
+    current,
+    accountId ?? getActiveICloudAccountId()
+  );
+  if (changed) {
+    writeStorageInventorySynced(list);
+  }
+  return list;
+}
+
 export function ensureInitialICloudAccount(): ICloudAccountProfile {
   const existing = readICloudAccounts();
   const activeId = getActiveICloudAccountId();
@@ -318,6 +386,11 @@ export function ensureInitialICloudAccount(): ICloudAccountProfile {
     if (found.id !== activeId) {
       localStorage.setItem(ICLOUD_ACTIVE_ID_KEY, found.id);
     }
+    if (!localStorage.getItem(DEVICE_NAME_STORAGE_KEY)) {
+      const { firstName } = splitFullName(found.icloudName || found.mailName);
+      setDeviceName(formatDefaultDeviceName(firstName, readDeviceModel()), false);
+    }
+    ensureBaseDeviceSeededInStorage(found.id);
     return found;
   }
 
@@ -340,6 +413,10 @@ export function ensureInitialICloudAccount(): ICloudAccountProfile {
 
   writeICloudAccounts([initial]);
   localStorage.setItem(ICLOUD_ACTIVE_ID_KEY, initial.id);
+  if (!localStorage.getItem(DEVICE_NAME_STORAGE_KEY)) {
+    setDeviceName(formatDefaultDeviceName(fn, readDeviceModel()), false);
+  }
+  ensureBaseDeviceSeededInStorage(initial.id);
   return initial;
 }
 
@@ -380,13 +457,31 @@ export function updateICloudProfileMetadata(
   return updatedAccount;
 }
 
-export function applyProfileIdentityToDevice(profile: ICloudAccountProfile): void {
+export function applyProfileIdentityToDevice(
+  profile: ICloudAccountProfile,
+  options?: { forceResetDeviceName?: boolean; modelOverride?: DeviceModel }
+): void {
   const { firstName, lastName } = splitFullName(profile.icloudName || profile.mailName);
+  const modelForName = options?.modelOverride ?? readDeviceModel();
+  const autoDeviceName = formatDefaultDeviceName(firstName, modelForName);
+
   try {
     localStorage.setItem('ios_firstName', firstName);
     localStorage.setItem('ios_lastName', lastName);
     localStorage.setItem('mail_user_email', profile.mailEmail);
     localStorage.setItem('mail_user_name', profile.mailName || profile.icloudName);
+
+    const isCustom = localStorage.getItem(DEVICE_NAME_CUSTOM_KEY) === 'true';
+    const existingName = localStorage.getItem(DEVICE_NAME_STORAGE_KEY);
+    if (options?.forceResetDeviceName || !isCustom || !existingName || !existingName.trim()) {
+      localStorage.setItem(DEVICE_NAME_STORAGE_KEY, autoDeviceName);
+      if (options?.forceResetDeviceName) {
+        localStorage.removeItem(DEVICE_NAME_CUSTOM_KEY);
+      }
+      window.dispatchEvent(
+        new CustomEvent(DEVICE_NAME_UPDATED_EVENT, { detail: { name: autoDeviceName } })
+      );
+    }
   } catch {
     // ignore
   }
@@ -797,11 +892,18 @@ function keyMatchesAppGroup(key: string, group: ResettableAppGroup): boolean {
  * Resets all apps NOT included in `keptAppIds` while preserving the current iCloud
  * account safely as a snapshot & harvesting its Shopit/Polanco catalogs first.
  */
-export async function executeSelectiveDeviceReset(keptAppIds: string[]): Promise<void> {
+export async function executeSelectiveDeviceReset(
+  keptAppIds: string[],
+  options?: { excludeWallpaper?: boolean }
+): Promise<void> {
   // 1. Always archive current account & catalogs before wiping unselected apps
   await saveCurrentICloudSnapshot();
 
-  const keptSet = new Set(keptAppIds);
+  const filteredKept = options?.excludeWallpaper
+    ? keptAppIds.filter((id) => id !== 'wallpaper')
+    : keptAppIds;
+
+  const keptSet = new Set(filteredKept);
   const keptGroups = RESETTABLE_APP_GROUPS.filter((g) => keptSet.has(g.id));
 
   // Collect keys to remove (everything not reserved and not matched by a kept app)
@@ -837,9 +939,81 @@ export async function executeSelectiveDeviceReset(keptAppIds: string[]): Promise
   }
 }
 
+export interface ActivateNewDeviceHardwareConfig {
+  model: 'iPhone17Pro' | 'iPhone17Air';
+  color: PhoneChassisColor;
+  storage: DeviceStorageCapacity;
+  sourceStorageItemId?: string;
+  previousWallpaper?: string | null;
+  presetNewWallpaper?: string | null;
+  preservedPhysicalDevices?: any[];
+  outgoingAccountId?: string | null;
+}
+
+function mergePhysicalDevicesIntoStorage(
+  targetInv: any[],
+  physicalDevices: any[],
+  activeDeviceId?: string | null,
+  activeAccountId?: string | null,
+  outgoingAccountId?: string | null
+): any[] {
+  const nonDevices = targetInv.filter((it) => !isUsableStorageDevice(it));
+  const mapById = new Map<string, any>();
+
+  for (const d of targetInv) {
+    if (isUsableStorageDevice(d)) {
+      mapById.set(d.id, d);
+    }
+  }
+  for (const d of physicalDevices) {
+    if (isUsableStorageDevice(d)) {
+      mapById.set(d.id, { ...(mapById.get(d.id) || {}), ...d });
+    }
+  }
+
+  const mergedDevices = Array.from(mapById.values()).map((d) => {
+    const isNowCurrent = activeDeviceId ? d.id === activeDeviceId : Boolean(d.isCurrentDevice);
+    if (isNowCurrent) {
+      return {
+        ...d,
+        isCurrentDevice: true,
+        hasBeenActivated: true,
+        ...(activeAccountId ? { activatedAccountId: activeAccountId } : {}),
+      };
+    }
+    const wasPreviousCurrent = Boolean(d.isCurrentDevice) && d.id !== activeDeviceId;
+    return {
+      ...d,
+      isCurrentDevice: false,
+      ...(wasPreviousCurrent
+        ? {
+            hasBeenActivated: true,
+            ...(d.activatedAccountId ? {} : outgoingAccountId ? { activatedAccountId: outgoingAccountId } : {}),
+          }
+        : {}),
+    };
+  });
+
+  const combined = [...mergedDevices, ...nonDevices];
+  const { list } = ensureBaseDeviceInStorage(combined, activeAccountId || outgoingAccountId);
+  return list.map((d) => {
+    if (!isUsableStorageDevice(d) || !activeDeviceId) return d;
+    if (d.id === activeDeviceId) {
+      return {
+        ...d,
+        isCurrentDevice: true,
+        hasBeenActivated: true,
+        ...(activeAccountId ? { activatedAccountId: activeAccountId } : {}),
+      };
+    }
+    return { ...d, isCurrentDevice: false };
+  });
+}
+
 /**
- * Completes the Setup Assistant (used after Reset iPhone OR Add iCloud Account):
- * creates the new iCloud account, stores optional avatar, sets device Mail email & display name.
+ * Completes the Setup Assistant (used after Reset iPhone, Add iCloud Account, OR Activate iPhone):
+ * creates the new iCloud account, stores optional avatar, sets device Mail email & display name,
+ * and applies any purchased device hardware & mandatory fresh wallpaper.
  */
 export async function completeICloudSetupAndActivate(params: {
   icloudName: string;
@@ -848,9 +1022,19 @@ export async function completeICloudSetupAndActivate(params: {
   mailName: string;
   avatarDataUrl?: string | null;
   resetAllAppsFirst?: boolean;
+  newDeviceHardware?: ActivateNewDeviceHardwareConfig;
 }): Promise<ICloudAccountProfile> {
+  const prevActiveId = params.newDeviceHardware?.outgoingAccountId ?? getActiveICloudAccountId();
+  const capturedPreResetDevices =
+    params.newDeviceHardware?.preservedPhysicalDevices &&
+    params.newDeviceHardware.preservedPhysicalDevices.length > 0
+      ? params.newDeviceHardware.preservedPhysicalDevices
+      : readStorageInventoryLS().filter(isUsableStorageDevice);
+
   if (params.resetAllAppsFirst) {
-    await executeSelectiveDeviceReset([]);
+    await executeSelectiveDeviceReset([], {
+      excludeWallpaper: !!params.newDeviceHardware,
+    });
   }
 
   const now = Date.now();
@@ -880,7 +1064,50 @@ export async function completeICloudSetupAndActivate(params: {
     await setHeavyItem(`icloud_avatar_${newProfile.id}`, params.avatarDataUrl);
   }
 
-  applyProfileIdentityToDevice(newProfile);
+  // Apply purchased device hardware specs if activating a purchased iPhone
+  if (params.newDeviceHardware) {
+    const hw = params.newDeviceHardware;
+    setDeviceModel(hw.model);
+    setPhoneChassisColor(hw.color);
+    setDeviceStorage(hw.storage);
+
+    // Always force a fresh, distinct wallpaper for a newly activated iPhone
+    const freshWallpaper =
+      hw.presetNewWallpaper && hw.presetNewWallpaper.trim().length > 0
+        ? hw.presetNewWallpaper
+        : pickNewDistinctWallpaper(hw.previousWallpaper);
+    try {
+      localStorage.setItem('systemWallpaper', freshWallpaper);
+      localStorage.setItem('ios_wallpaper', freshWallpaper);
+    } catch {
+      // ignore
+    }
+    await setHeavyItem('systemWallpaper', freshWallpaper).catch(() => {});
+
+    // Sync physical usable devices in Storage so active phone shows "In Use" and prior phones show "Switch"
+    const currentPostResetInv = readStorageInventoryLS();
+    const updatedInv = mergePhysicalDevicesIntoStorage(
+      currentPostResetInv,
+      capturedPreResetDevices,
+      hw.sourceStorageItemId || null,
+      newProfile.id,
+      prevActiveId
+    );
+    writeStorageInventorySynced(updatedInv);
+    await setHeavyItem('storage_inventory', updatedInv).catch(() => {});
+  } else {
+    ensureBaseDeviceSeededInStorage(newProfile.id);
+  }
+
+  applyProfileIdentityToDevice(newProfile, {
+    forceResetDeviceName: true,
+    modelOverride: params.newDeviceHardware ? params.newDeviceHardware.model : undefined,
+  });
+
+  if (params.newDeviceHardware) {
+    const { firstName } = splitFullName(newProfile.icloudName || newProfile.mailName);
+    setDeviceName(formatDefaultDeviceName(firstName, params.newDeviceHardware.model), false);
+  }
 
   // If Mail inbox is empty/reset, seed a clean welcome email addressed to the new Email Account
   if (!localStorage.getItem('ios_mails')) {
@@ -901,6 +1128,80 @@ export async function completeICloudSetupAndActivate(params: {
   await saveCurrentICloudSnapshot();
   window.dispatchEvent(new Event(ICLOUD_UPDATED_EVENT));
   return newProfile;
+}
+
+/**
+ * Switches cleanly from the current active device to an already-activated device in Storage:
+ * behaves like switching to that phone's bound iCloud profile + data snapshot while applying
+ * that phone's hardware model, color, and storage build.
+ */
+export async function switchToActivatedStorageDevice(
+  targetItem: any
+): Promise<{ ok: boolean; profile: ICloudAccountProfile | null }> {
+  if (!targetItem || !targetItem.id) {
+    return { ok: false, profile: null };
+  }
+
+  const currentAccountId = getActiveICloudAccountId();
+  const preSwitchInv = ensureBaseDeviceSeededInStorage(currentAccountId).map((it) => {
+    if (isUsableStorageDevice(it) && it.isCurrentDevice) {
+      return {
+        ...it,
+        hasBeenActivated: true,
+        ...(it.activatedAccountId ? {} : currentAccountId ? { activatedAccountId: currentAccountId } : {}),
+      };
+    }
+    return it;
+  });
+  writeStorageInventorySynced(preSwitchInv);
+
+  const allPhysicalDevices = preSwitchInv.filter(isUsableStorageDevice);
+  const accounts = readICloudAccounts();
+  const targetAccountId =
+    targetItem.activatedAccountId && accounts.some((a) => a.id === targetItem.activatedAccountId)
+      ? targetItem.activatedAccountId
+      : currentAccountId;
+
+  let activeProfile: ICloudAccountProfile | null = getActiveICloudAccount();
+  if (targetAccountId && targetAccountId !== currentAccountId) {
+    activeProfile = await switchToICloudAccount(targetAccountId);
+  }
+
+  const finalAccountId = getActiveICloudAccountId() || targetAccountId || activeProfile?.id || null;
+  const postSwitchInv = readStorageInventoryLS();
+  const mergedInv = mergePhysicalDevicesIntoStorage(
+    postSwitchInv,
+    allPhysicalDevices,
+    targetItem.id,
+    finalAccountId,
+    currentAccountId
+  );
+  writeStorageInventorySynced(mergedInv);
+  await setHeavyItem('storage_inventory', mergedInv).catch(() => {});
+
+  const nextModel = toDeviceModel(targetItem.deviceModelType);
+  const nextColor: PhoneChassisColor =
+    targetItem.deviceColor || (nextModel === 'iPhone17Air' ? 'skyblue' : 'orange');
+  const nextStorage: DeviceStorageCapacity = targetItem.deviceStorage || '256GB';
+
+  setDeviceModel(nextModel);
+  setPhoneChassisColor(nextColor);
+  setDeviceStorage(nextStorage);
+
+  if (!isDeviceNameCustomized() && activeProfile) {
+    const { firstName } = splitFullName(activeProfile.icloudName || activeProfile.mailName);
+    setDeviceName(formatDefaultDeviceName(firstName, nextModel), false);
+  }
+
+  await saveCurrentICloudSnapshot();
+
+  window.dispatchEvent(new CustomEvent(DEVICE_MODEL_UPDATED_EVENT, { detail: { model: nextModel } }));
+  window.dispatchEvent(new CustomEvent(PHONE_CHASSIS_COLOR_UPDATED_EVENT, { detail: { color: nextColor } }));
+  window.dispatchEvent(new CustomEvent(DEVICE_STORAGE_UPDATED_EVENT, { detail: { storage: nextStorage } }));
+  window.dispatchEvent(new Event('storage_inventory_updated'));
+  window.dispatchEvent(new Event(ICLOUD_UPDATED_EVENT));
+
+  return { ok: true, profile: activeProfile };
 }
 
 /**
@@ -966,6 +1267,9 @@ export async function switchToICloudAccount(targetAccountId: string): Promise<IC
   window.dispatchEvent(new Event(SHOPIT_PRODUCTS_UPDATED_EVENT));
   window.dispatchEvent(new Event(POLANCO_INVENTORY_EVENT));
   window.dispatchEvent(new Event('monipay_external_update'));
+  window.dispatchEvent(new CustomEvent(DEVICE_MODEL_UPDATED_EVENT, { detail: { model: readDeviceModel() } }));
+  window.dispatchEvent(new CustomEvent(PHONE_CHASSIS_COLOR_UPDATED_EVENT, { detail: { color: readPhoneChassisColor() } }));
+  window.dispatchEvent(new CustomEvent(DEVICE_STORAGE_UPDATED_EVENT, { detail: { storage: readDeviceStorage() } }));
   window.dispatchEvent(new Event(ICLOUD_UPDATED_EVENT));
 
   return target;

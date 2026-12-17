@@ -8,17 +8,24 @@ import { HomeScreen } from './components/HomeScreen';
 import { AppScreens } from './components/AppScreens';
 import { getHeavyItem, setHeavyItem, parseTimestamp, requestPersistentStorage } from './lib/db';
 import { compactMailsForStorage } from './lib/storageGuard';
-import { DEFAULT_WALLPAPER } from './lib/wallpaper';
+import { DEFAULT_WALLPAPER, pickNewDistinctWallpaper } from './lib/wallpaper';
 import { ensureSystemNotificationsInitialized, pushSystemNotification } from './lib/notifications';
 import { ensureSimulatedTimeOffsetInitialized, addSimulatedTimeOffset, getSimulatedTime, SIMULATED_TIME_OFFSET_EVENT } from './lib/time';
 import { startOsBackgroundScheduler } from './lib/scheduler';
 import {
+  ActivateNewDeviceHardwareConfig,
   ICLOUD_UPDATED_EVENT,
   ICloudAccountProfile,
+  ensureBaseDeviceSeededInStorage,
   ensureInitialICloudAccount,
   executeSelectiveDeviceReset,
+  getActiveICloudAccountId,
+  isUsableStorageDevice,
+  switchToActivatedStorageDevice,
   switchToICloudAccount,
 } from './lib/icloudSystem';
+import { setDeviceModel, setDeviceStorage, setPhoneChassisColor } from './lib/hardware';
+import { formatChassisColorLabel } from './lib/shopitDb';
 import { IPhoneSetupOverlay, IPhoneSetupOverlayMode } from './components/IPhoneSetupOverlay';
 
 export default function App() {
@@ -27,6 +34,10 @@ export default function App() {
   const [wallpaper, setWallpaper] = useState(() => {
     return localStorage.getItem('systemWallpaper') || localStorage.getItem('ios_wallpaper') || DEFAULT_WALLPAPER;
   });
+  const wallpaperRef = useRef(wallpaper);
+  useEffect(() => {
+    wallpaperRef.current = wallpaper;
+  }, [wallpaper]);
   
   // Profile information states
   const [firstName, setFirstName] = useState(() => localStorage.getItem('ios_firstName') || 'Edward');
@@ -44,29 +55,6 @@ export default function App() {
   const [setupOverlayMode, setSetupOverlayMode] = useState<IPhoneSetupOverlayMode | null>(null);
   const [osSessionVersion, setOsSessionVersion] = useState(0);
 
-  useEffect(() => {
-    requestPersistentStorage();
-    ensureInitialICloudAccount();
-    ensureSystemNotificationsInitialized();
-    ensureSimulatedTimeOffsetInitialized();
-    (window as any).getSimulatedTime = getSimulatedTime;
-
-    const stopScheduler = startOsBackgroundScheduler({
-      onEvictionCheck: () => evaluatePresidentEvictionRef.current(),
-    });
-
-    return () => {
-      stopScheduler();
-    };
-  }, []);
-
-  // Global Notification Block (drops dynamically from the Dynamic Island)
-  const [globalNotification, setGlobalNotification] = useState<{ title: string; body: string } | null>(null);
-
-  // App Switchers (Global open apps sessions array)
-  const [openApps, setOpenApps] = useState<string[]>([]);
-  const [isSwitcherOpen, setIsSwitcherOpen] = useState(false);
-
   // App data states (for in-memory persistence of creations)
   const [notes, setNotes] = useState<Note[]>(() => {
     const saved = localStorage.getItem('ios_notes');
@@ -76,7 +64,14 @@ export default function App() {
     const saved = localStorage.getItem('ios_reminders');
     return saved ? JSON.parse(saved) : INITIAL_REMINDERS;
   });
-  const [events, setEvents] = useState<CalendarEvent[]>(INITIAL_EVENTS);
+  const [events, setEvents] = useState<CalendarEvent[]>(() => {
+    try {
+      const saved = localStorage.getItem('ios_events');
+      return saved ? JSON.parse(saved) : INITIAL_EVENTS;
+    } catch {
+      return INITIAL_EVENTS;
+    }
+  });
   const [mails, setMails] = useState<MailMessage[]>(() => {
     const saved = localStorage.getItem('ios_mails');
     let loaded: MailMessage[] = saved ? JSON.parse(saved) : INITIAL_MAILS;
@@ -90,7 +85,7 @@ export default function App() {
       return { ...m, id };
     });
   });
-  
+
   useEffect(() => {
     try {
       localStorage.setItem('ios_mails', JSON.stringify(mails));
@@ -123,6 +118,7 @@ export default function App() {
       if (!customEvent.detail) return;
       const { sender, senderEmail, senderPhoto, toName, toEmail, subject, preview, body, htmlBody, attachment, isSent, thread } = customEvent.detail;
       const uniqueId = 'mail_dyn_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
+      const nowFormatted = new Date(getSimulatedTime()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       const newMail: MailMessage = {
         id: uniqueId,
         sender,
@@ -135,7 +131,7 @@ export default function App() {
         body,
         htmlBody,
         attachment,
-        time: systemTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        time: nowFormatted,
         read: false,
         isSent,
         thread: thread || []
@@ -147,6 +143,29 @@ export default function App() {
     window.addEventListener('send_virtual_mail', handleSendMail);
     return () => window.removeEventListener('send_virtual_mail', handleSendMail);
   }, []);
+
+  useEffect(() => {
+    requestPersistentStorage();
+    ensureInitialICloudAccount();
+    ensureSystemNotificationsInitialized();
+    ensureSimulatedTimeOffsetInitialized();
+    (window as any).getSimulatedTime = getSimulatedTime;
+
+    const stopScheduler = startOsBackgroundScheduler({
+      onEvictionCheck: () => evaluatePresidentEvictionRef.current(),
+    });
+
+    return () => {
+      stopScheduler();
+    };
+  }, []);
+
+  // Global Notification Block (drops dynamically from the Dynamic Island)
+  const [globalNotification, setGlobalNotification] = useState<{ title: string; body: string } | null>(null);
+
+  // App Switchers (Global open apps sessions array)
+  const [openApps, setOpenApps] = useState<string[]>([]);
+  const [isSwitcherOpen, setIsSwitcherOpen] = useState(false);
 
   const [chats, setChats] = useState<ChatThread[]>(INITIAL_CHATS);
   
@@ -278,6 +297,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('ios_reminders', JSON.stringify(reminders));
   }, [reminders]);
+
+  useEffect(() => {
+    localStorage.setItem('ios_events', JSON.stringify(events));
+  }, [events]);
 
   useEffect(() => {
     localStorage.setItem('ios_songs', JSON.stringify(songs));
@@ -609,15 +632,55 @@ export default function App() {
       addLog(`iCloud: Switched active account to ${target.icloudName}.`);
     };
 
+    const onTriggerActivateIPhone = (e: Event) => {
+      const detail = (e as CustomEvent<{ device?: ActivateNewDeviceHardwareConfig }>).detail;
+      if (!detail?.device) return;
+      setOpenApps([]);
+      setActiveApp(null);
+      setIsSwitcherOpen(false);
+      setSetupOverlayMode({
+        type: 'activate_select_apps',
+        device: {
+          ...detail.device,
+          previousWallpaper: wallpaperRef.current,
+        },
+      });
+    };
+
+    const onTriggerSwitchDevice = async (e: Event) => {
+      const detail = (e as CustomEvent<{ storageItem?: any }>).detail;
+      const targetItem = detail?.storageItem;
+      if (!targetItem) return;
+      const label = `${targetItem.deviceModelType || 'iPhone 17 Pro'} · ${formatChassisColorLabel(
+        targetItem.deviceColor
+      )} · ${targetItem.deviceStorage || '256GB'}`;
+      setOpenApps([]);
+      setActiveApp(null);
+      setIsSwitcherOpen(false);
+      setSetupOverlayMode({ type: 'switching_device', targetLabel: label });
+      await Promise.all([
+        switchToActivatedStorageDevice(targetItem),
+        new Promise((res) => window.setTimeout(res, 1900)),
+      ]);
+      reloadOsStateFromStorage();
+      setSetupOverlayMode(null);
+      triggerNotification('Device Switched', `Now using ${label}.`);
+      addLog(`Hardware Switch: Switched active device to ${label}.`);
+    };
+
     window.addEventListener(ICLOUD_UPDATED_EVENT, onICloudProfileChanged);
     window.addEventListener('ios_trigger_device_reset', onTriggerDeviceReset);
     window.addEventListener('ios_trigger_add_icloud', onTriggerAddICloud);
     window.addEventListener('ios_trigger_switch_icloud', onTriggerSwitchICloud);
+    window.addEventListener('ios_trigger_activate_iphone', onTriggerActivateIPhone);
+    window.addEventListener('ios_trigger_switch_device', onTriggerSwitchDevice);
     return () => {
       window.removeEventListener(ICLOUD_UPDATED_EVENT, onICloudProfileChanged);
       window.removeEventListener('ios_trigger_device_reset', onTriggerDeviceReset);
       window.removeEventListener('ios_trigger_add_icloud', onTriggerAddICloud);
       window.removeEventListener('ios_trigger_switch_icloud', onTriggerSwitchICloud);
+      window.removeEventListener('ios_trigger_activate_iphone', onTriggerActivateIPhone);
+      window.removeEventListener('ios_trigger_switch_device', onTriggerSwitchDevice);
     };
   }, []);
 
@@ -764,7 +827,7 @@ export default function App() {
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.95 }}
                   transition={{ duration: 0.22 }}
-                  className="w-full h-full pt-12"
+                  className="w-full h-full pt-13"
                 >
                   <HomeScreen 
                     onAppClick={handleAppClick}
@@ -773,16 +836,17 @@ export default function App() {
                     setHomePages={setHomePages}
                     dockApps={DOCK_APPS}
                     wallpaper={wallpaper}
+                    events={events}
                   />
                 </motion.div>
               ) : (
-                <div className="app-window active-app w-full h-full top-0 relative overflow-hidden rounded-[inherit]" id="active_app_window">
+                <div className="app-window active-app w-full h-full min-h-0 top-0 relative overflow-hidden rounded-[inherit] flex flex-col" id="active_app_window">
                   {openApps.map(openAppId => {
                     const isAppActive = activeApp === openAppId;
                     return (
                       <div 
                         key={`persistent_app_${osSessionVersion}_${openAppId}`} 
-                        className={isAppActive ? "app-window active-app w-full h-full flex flex-col overflow-hidden rounded-[inherit]" : "hidden"}
+                        className={isAppActive ? "app-window active-app w-full h-full min-h-0 flex-1 flex flex-col overflow-hidden rounded-[inherit]" : "hidden"}
                       >
                         <AppScreens 
                           appId={openAppId} 
@@ -871,13 +935,55 @@ export default function App() {
               </div>
             )}
 
-            {/* Full-screen iOS Reset Boot Loader, iCloud Switcher Loader & Post-Reset Setup Assistant */}
+            {/* Full-screen iOS Reset Boot Loader, Activate iPhone, iCloud Switcher Loader & Setup Assistant */}
             {setupOverlayMode && (
               <IPhoneSetupOverlay
                 mode={setupOverlayMode}
                 onResetLoadingDone={() => {
                   setSetupOverlayMode({ type: 'setup_wizard', source: 'reset' });
                 }}
+                onConfirmActivateApps={async (keptAppIds, device) => {
+                  const outgoingAccountId = getActiveICloudAccountId();
+                  const preResetDevices = ensureBaseDeviceSeededInStorage(outgoingAccountId)
+                    .filter(isUsableStorageDevice)
+                    .map((d) =>
+                      d.isCurrentDevice && !d.activatedAccountId && outgoingAccountId
+                        ? { ...d, hasBeenActivated: true, activatedAccountId: outgoingAccountId }
+                        : d
+                    );
+                  const freshWp = pickNewDistinctWallpaper(device.previousWallpaper ?? wallpaperRef.current);
+                  const enrichedDevice: ActivateNewDeviceHardwareConfig = {
+                    ...device,
+                    presetNewWallpaper: freshWp,
+                    preservedPhysicalDevices: preResetDevices,
+                    outgoingAccountId,
+                  };
+                  setSetupOverlayMode({
+                    type: 'activate_loading',
+                    keptAppIds,
+                    device: enrichedDevice,
+                  });
+                  await executeSelectiveDeviceReset(keptAppIds, { excludeWallpaper: true });
+                  setDeviceModel(enrichedDevice.model);
+                  setPhoneChassisColor(enrichedDevice.color);
+                  setDeviceStorage(enrichedDevice.storage);
+                  setWallpaper(freshWp);
+                  try {
+                    localStorage.setItem('systemWallpaper', freshWp);
+                    localStorage.setItem('ios_wallpaper', freshWp);
+                  } catch {
+                    // ignore
+                  }
+                  void setHeavyItem('systemWallpaper', freshWp).catch(() => {});
+                }}
+                onActivateLoadingDone={(device) => {
+                  setSetupOverlayMode({
+                    type: 'setup_wizard',
+                    source: 'activate_iphone',
+                    device,
+                  });
+                }}
+                onCancelActivate={() => setSetupOverlayMode(null)}
                 onCompleteSetup={(profile) => {
                   reloadOsStateFromStorage();
                   setSetupOverlayMode(null);

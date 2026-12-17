@@ -4,7 +4,15 @@ import {
   CreditCard, Wallet, Send, User, Copy, Moon, Sun, Phone, Share2, ClipboardCheck, ArrowLeft, RefreshCw, X, Printer, Download,
   SlidersHorizontal, ArrowUp, ArrowDown, Search, Wifi, Megaphone, BarChart2
 } from 'lucide-react';
-import { createShopitProductInIDB, buyShopitProductsInIDB } from '../lib/shopitDb';
+import {
+  buildStorageItemsFromCart,
+  createShopitProductInIDB,
+  buyShopitProductsInIDB,
+  createShopitDeliveryOrderFromPurchase,
+  formatShopitOrderLineSummary,
+  SHOPIT_DELIVERY_FEE_NGN,
+} from '../lib/shopitDb';
+import { setHeavyItem } from '../lib/db';
 import { getSimulatedTime } from '../lib/time';
 
 interface MoniPayAppProps {
@@ -866,22 +874,19 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
             existingInventory = JSON.parse(existingInventoryStr);
           } catch (e) {}
 
-          const boughtItems = pendingPayment.items.map((it: any) => {
-            const itemPriceUSD = it.usdPrice !== undefined ? it.usdPrice : (it.price || 0);
-            const unitPrice = itemPriceUSD * 1500;
-            return {
-              ...it,
-              id: 'inv_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
-              purchaseDate: systemTime.toLocaleDateString() + ' ' + systemTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-              paidPriceText: `₦${unitPrice.toLocaleString()}`,
-              purchasePrice: unitPrice,
-              purchaseCurrency: 'NGN',
-              quantity: it.quantity || 1
-            };
-          });
+          const boughtItems = buildStorageItemsFromCart(
+            pendingPayment.items,
+            'NGN',
+            systemTime.getTime()
+          );
 
-          const updatedInventory = [...existingInventory, ...boughtItems];
-          localStorage.setItem('storage_inventory', JSON.stringify(updatedInventory));
+          const updatedInventory = [...boughtItems, ...existingInventory];
+          try {
+            localStorage.setItem('storage_inventory', JSON.stringify(updatedInventory));
+          } catch {
+            // ignore quota error
+          }
+          void setHeavyItem('storage_inventory', updatedInventory).catch(() => {});
 
           onTriggerNotification("Shopit Store", `Pay Complete! Checked out ${boughtItems.length} items. Added to Storage inventory!`);
           addLog(`Shopit: Checkout complete! Pushed items to Storage Inventory.`);
@@ -3496,34 +3501,54 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
                     } else if (pendingPayment.items && pendingPayment.items.length > 0) {
                       buyShopitProductsInIDB(pendingPayment.items).catch(console.error);
 
-                      const existingInventoryStr = localStorage.getItem('storage_inventory') || '[]';
-                      let existingInventory: any[] = [];
-                      try {
-                        existingInventory = JSON.parse(existingInventoryStr);
-                      } catch (e) {}
+                      const deliveryFee =
+                        typeof pendingPayment.deliveryFee === 'number'
+                          ? pendingPayment.deliveryFee
+                          : SHOPIT_DELIVERY_FEE_NGN;
+                      const subtotal =
+                        typeof pendingPayment.subtotal === 'number'
+                          ? pendingPayment.subtotal
+                          : Math.max(0, paymentCost - deliveryFee);
 
-                      const boughtItems = pendingPayment.items.map((it: any) => {
-                        const itemPriceUSD = it.usdPrice !== undefined ? it.usdPrice : (it.price || 0);
-                        const unitPrice = itemPriceUSD * 1500;
-                        return {
-                          ...it,
-                          id: 'inv_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
-                          purchaseDate: systemTime.toLocaleDateString() + ' ' + systemTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                          paidPriceText: `₦${unitPrice.toLocaleString()}`,
-                          purchasePrice: unitPrice,
-                          purchaseCurrency: 'NGN',
-                          quantity: it.quantity || 1
-                        };
+                      const order = createShopitDeliveryOrderFromPurchase({
+                        items: pendingPayment.items,
+                        currency: 'NGN',
+                        subtotal,
+                        deliveryFee,
+                        totalPaid: paymentCost,
+                        paymentMethod: 'MoniPay Naira Pay',
+                        nowSim: shopNowMs,
                       });
-
-                      const updatedInventory = [...existingInventory, ...boughtItems];
-                      localStorage.setItem('storage_inventory', JSON.stringify(updatedInventory));
 
                       // Clear cart
                       localStorage.setItem('shopit_cart', JSON.stringify([]));
 
-                      onTriggerNotification("Shopit Local Centre", `Pay Approved! ₦${paymentCost.toLocaleString()} deducted. Items added to Storage Inventory!`);
-                      addLog(`Shopit: Checkout complete inside MoniPay app for ₦${paymentCost.toLocaleString()}`);
+                      const etaDate = new Date(order.deliveredAt).toLocaleDateString([], {
+                        weekday: 'short',
+                        month: 'short',
+                        day: 'numeric',
+                      });
+
+                      window.dispatchEvent(
+                        new CustomEvent('send_virtual_mail', {
+                          detail: {
+                            sender: 'Shopit Store',
+                            senderEmail: 'orders@shopit.com',
+                            senderPhoto: '🛒',
+                            toName: localStorage.getItem('mail_user_name') || 'Customer',
+                            toEmail: localStorage.getItem('mail_user_email') || 'princeetim37@gmail.com',
+                            subject: `Shopit Order Confirmed (${order.orderNumber})`,
+                            preview: `Paid ₦${paymentCost.toLocaleString()} (incl. ₦${deliveryFee.toLocaleString()} delivery). Delivery in ${order.deliveryWorkingDays} working days.`,
+                            body: `Thank you for your Shopit purchase!\n\nOrder Number: ${order.orderNumber}\nPayment Method: MoniPay (₦)\nSubtotal: ₦${subtotal.toLocaleString()}\nDelivery Fee: ₦${deliveryFee.toLocaleString()}\nTotal Paid: ₦${paymentCost.toLocaleString()}\n\nItems Ordered:\n${formatShopitOrderLineSummary(pendingPayment.items)}\n\nDelivery Schedule:\nYour Naira order will be delivered in ${order.deliveryWorkingDays} working days (estimated arrival: ${etaDate}, excluding weekends). An email will be sent once delivered to your Storage App.`,
+                          },
+                        })
+                      );
+
+                      onTriggerNotification(
+                        "Shopit Local Centre",
+                        `Paid ₦${paymentCost.toLocaleString()}! Delivery in ${order.deliveryWorkingDays} working days (${etaDate}).`
+                      );
+                      addLog(`Shopit: Checkout complete inside MoniPay app for ₦${paymentCost.toLocaleString()} (Order ${order.orderNumber})`);
                     }
 
                     // Reset payment
@@ -3534,11 +3559,8 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
 
                     // Dispatch events so components reload
                     window.dispatchEvent(new Event('shopit_cart_updated'));
-                    window.dispatchEvent(new Event('storage_inventory_updated'));
 
                     setIsProcessingTransaction(false);
-                    // Open transactions dashboard or alert success
-                    alert(`✓ Payment Authorized Successfully!\n₦${paymentCost.toLocaleString()} paid to Shopit Local Centre.`);
                   }, 2000);
                 }}
                 className="w-full py-3.5 bg-[#00C37A] hover:bg-[#00B06F] text-black font-black text-xs uppercase tracking-widest rounded-2xl shadow-lg transition active:scale-97 cursor-pointer"

@@ -708,7 +708,6 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
           'lifestyle_apartments',
           'shopit_products_v2',
           'globalShopitInventory',
-          'storage_inventory',
           'globalJobs',
           'lifestyle_jobs',
           'jobApplications'
@@ -2467,7 +2466,12 @@ export const LifestyleApp: React.FC<LifestyleAppProps> = ({
     let existingInv: any[] = [];
     try { existingInv = JSON.parse(existingInvStr); } catch (e) {}
     existingInv.unshift(storageItem);
-    localStorage.setItem('storage_inventory', JSON.stringify(existingInv));
+    try {
+      localStorage.setItem('storage_inventory', JSON.stringify(existingInv));
+    } catch {
+      // ignore quota error
+    }
+    void setHeavyItem('storage_inventory', existingInv).catch(() => {});
     window.dispatchEvent(new Event('storage_inventory_updated'));
 
     // 2. Mark property off-market on Lifestyle Feed

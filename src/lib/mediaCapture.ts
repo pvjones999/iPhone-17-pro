@@ -78,9 +78,14 @@ export function playCameraShutterSound(volumePercent = 80): void {
 
 export interface CaptureScreenshotOptions {
   ignoreControlCenter?: boolean;
+  ignoreDynamicIsland?: boolean;
 }
 
-function shouldIncludeCaptureNode(node: Node, ignoreControlCenter = false): boolean {
+function shouldIncludeCaptureNode(
+  node: Node,
+  ignoreControlCenter = false,
+  ignoreDynamicIsland = false
+): boolean {
   if (node instanceof HTMLElement) {
     if (
       node.dataset?.captureIgnore === 'true' ||
@@ -97,6 +102,12 @@ function shouldIncludeCaptureNode(node: Node, ignoreControlCenter = false): bool
       return false;
     }
     if (ignoreControlCenter && node.id === 'control_center_overlay') {
+      return false;
+    }
+    if (
+      ignoreDynamicIsland &&
+      (node.id === 'dynamic_island_container' || node.id === 'dynamic_island')
+    ) {
       return false;
     }
   }
@@ -215,7 +226,8 @@ function hasNonWhitespaceDirectTextNode(el: HTMLElement): boolean {
  */
 function prepareCaptureViewport(
   rootEl: HTMLElement,
-  ignoreControlCenter = false
+  ignoreControlCenter = false,
+  ignoreDynamicIsland = false
 ): PreparedCaptureViewport {
   const records: CapturedScrollRecord[] = [];
   const taggedAttrs: Array<{ el: HTMLElement; attr: string }> = [];
@@ -231,7 +243,7 @@ function prepareCaptureViewport(
   const VIEWPORT_BUFFER_PX = 100;
 
   const walk = (node: HTMLElement) => {
-    if (!shouldIncludeCaptureNode(node, ignoreControlCenter)) return;
+    if (!shouldIncludeCaptureNode(node, ignoreControlCenter, ignoreDynamicIsland)) return;
 
     const cs = window.getComputedStyle(node);
     if (cs.display === 'none' || cs.visibility === 'hidden') return;
@@ -302,7 +314,7 @@ function prepareCaptureViewport(
           const visBottom = Math.min(rect.bottom, rootRect.bottom) + VIEWPORT_BUFFER_PX;
 
           for (const child of directChildren) {
-            if (!shouldIncludeCaptureNode(child, ignoreControlCenter)) continue;
+            if (!shouldIncludeCaptureNode(child, ignoreControlCenter, ignoreDynamicIsland)) continue;
             const childCs = window.getComputedStyle(child);
             if (childCs.display === 'none') continue;
 
@@ -570,7 +582,8 @@ function buildModernScreenshotOptions(
   scale: number,
   stripExternalImages: boolean,
   ignoreControlCenter = false,
-  records: CapturedScrollRecord[] = []
+  records: CapturedScrollRecord[] = [],
+  ignoreDynamicIsland = false
 ) {
   const scrollRecordMap = new Map<string, CapturedScrollRecord>();
   const anchorRecordMap = new Map<string, CapturedScrollRecord>();
@@ -614,7 +627,8 @@ function buildModernScreenshotOptions(
       transform: 'none',
       borderRadius: '0',
     },
-    filter: (node: Node) => shouldIncludeCaptureNode(node, ignoreControlCenter),
+    filter: (node: Node) =>
+      shouldIncludeCaptureNode(node, ignoreControlCenter, ignoreDynamicIsland),
     onCloneEachNode: (clonedNode: Node) =>
       sanitizeClonedNode(clonedNode, scrollRecordMap, anchorRecordMap, stickyRecordMap),
   };
@@ -638,6 +652,7 @@ export async function captureScreenToJpegBlob(
   isCapturing = true;
 
   const ignoreControlCenter = Boolean(options?.ignoreControlCenter);
+  const ignoreDynamicIsland = options?.ignoreDynamicIsland ?? true;
   let capturedCanvas: HTMLCanvasElement | null = null;
   let prepared: PreparedCaptureViewport | null = null;
 
@@ -650,7 +665,7 @@ export async function captureScreenToJpegBlob(
     }
 
     // Measure live scroll positions & tag off-screen rows BEFORE any cloning occurs
-    prepared = prepareCaptureViewport(element, ignoreControlCenter);
+    prepared = prepareCaptureViewport(element, ignoreControlCenter, ignoreDynamicIsland);
 
     let blob: Blob | null = null;
     let outWidth = width;
@@ -667,7 +682,8 @@ export async function captureScreenToJpegBlob(
           allowTaint: false,
           imageTimeout: 1500,
           backgroundColor: '#000000',
-          ignoreElements: (el) => !shouldIncludeCaptureNode(el, ignoreControlCenter),
+          ignoreElements: (el) =>
+            !shouldIncludeCaptureNode(el, ignoreControlCenter, ignoreDynamicIsland),
           onclone: (clonedDoc, clonedEl) => {
             // Prevent CSS @keyframes animations from restarting at `from { opacity: 0 }`
             const freezeStyle = clonedDoc.createElement('style');
@@ -683,6 +699,14 @@ export async function captureScreenToJpegBlob(
             (clonedDoc.head || clonedDoc.documentElement).appendChild(freezeStyle);
 
             if (clonedEl instanceof HTMLElement) {
+              if (ignoreDynamicIsland) {
+                clonedEl
+                  .querySelectorAll('#dynamic_island_container, #dynamic_island')
+                  .forEach((islandEl) => {
+                    islandEl.parentNode?.removeChild(islandEl);
+                  });
+              }
+
               clonedEl.style.removeProperty('-webkit-mask-image');
               clonedEl.style.removeProperty('mask-image');
               clonedEl.style.transform = 'none';
@@ -728,7 +752,8 @@ export async function captureScreenToJpegBlob(
               1,
               false,
               ignoreControlCenter,
-              prepared.records
+              prepared.records,
+              ignoreDynamicIsland
             )
           ),
           4000
@@ -757,7 +782,8 @@ export async function captureScreenToJpegBlob(
             1,
             true,
             ignoreControlCenter,
-            prepared.records
+            prepared.records,
+            ignoreDynamicIsland
           )
         ),
         4000

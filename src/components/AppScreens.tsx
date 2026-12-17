@@ -6,7 +6,7 @@ import {
   Phone, User, Voicemail, Grid, Mic, MicOff, Volume2, X, ChevronRight, Copy, Building, Award, Lock, Briefcase, Zap, BatteryCharging, Upload, FileText, ShoppingBag, Wifi, Bluetooth, Plane, Signal, Car, Download, Smartphone, Camera, Flashlight, BellOff, RotateCcw, CloudDownload
 } from 'lucide-react';
 import { Note, Reminder, CalendarEvent, MailMessage, MailMessageThreadItem, ChatThread, Song, AppStoreItem, SkillProgress, INITIAL_SKILLS } from '../types';
-import { getHeavyItem, setHeavyItem, migrateFromLocalStorageToIndexedDB } from '../lib/db';
+import { getHeavyItem, setHeavyItem } from '../lib/db';
 import { serializeImageToPermanentDataUrl } from '../lib/permanentPhotoVault';
 import { DEFAULT_WALLPAPER, isImageWallpaper } from '../lib/wallpaper';
 import { useConnectivityState } from '../lib/connectivity';
@@ -14,7 +14,14 @@ import { useBatteryState, CABLE_COLOR_PRESETS } from '../lib/battery';
 import { getOrGenerateStorageNumber, transferStorageItemInFirestore, auth } from '../lib/firebase';
 import {
   ShopitProduct,
+  ElectronicsSubType,
+  DeviceUsability,
+  ShopitDeliveryOrder,
   MAX_SHOPIT_PRODUCT_IMAGES,
+  SHOPIT_DELIVERY_FEE_NGN,
+  SHOPIT_DELIVERY_FEE_USD,
+  SHOPIT_ORDERS_STORAGE_KEY,
+  SHOPIT_ORDERS_UPDATED_EVENT,
   subscribeToShopitProductsIDB,
   createShopitProductInIDB,
   deleteShopitProductFromIDB,
@@ -22,6 +29,14 @@ import {
   saveShopitPendingTransactionToIDB,
   updateShopitPendingTransactionInIDB,
   readProductImageFileAsDataUrl,
+  readShopitOrders,
+  createShopitDeliveryOrderFromPurchase,
+  formatShopitOrderLineSummary,
+  formatChassisColorLabel,
+  getShopitDeliveryFee,
+  BASE_STORAGE_DEVICE_ID,
+  ensureBaseDeviceInStorage,
+  syncDeliveredShopitOrdersToStorage,
 } from '../lib/shopitDb';
 import { MoniPayApp } from './MoniPayApp';
 import { PolynationalApp } from './PolynationalApp';
@@ -48,6 +63,7 @@ import {
   ICLOUD_UPDATED_EVENT,
   ICloudAccountProfile,
   getActiveICloudAccount,
+  getActiveICloudAccountId,
   getAvailableAppStoreCatalogUpdates,
   getICloudAvatar,
 } from '../lib/icloudSystem';
@@ -63,6 +79,17 @@ import {
   SYSTEM_ACTION_OPTIONS,
   getInstalledSimulatorApps,
   formatActionButtonSummary,
+  PHONE_CHASSIS_COLOR_OPTIONS,
+  DEVICE_STORAGE_OPTIONS,
+  PhoneChassisColor,
+  DeviceStorageCapacity,
+  ShopitDeviceModelLabel,
+  setDeviceName,
+  formatDefaultDeviceName,
+  formatDeviceModelLabel,
+  getColorsForDeviceModel,
+  toDeviceModel,
+  isDeviceNameCustomized,
 } from '../lib/hardware';
 
 const EmailBodyWithCopyButtons: React.FC<{ content: string }> = ({ content }) => {
@@ -458,10 +485,16 @@ export const AppScreens: React.FC<AppScreensProps> = ({
   const {
     deviceModel,
     isIPhone17Pro,
+    isIPhone17Air,
     upgradeToIPhone17Pro,
     actionButtonConfig,
     updateActionButtonConfig,
+    chassisColor,
+    deviceStorage,
+    deviceName,
+    updateDeviceName,
   } = useHardwareState();
+  const isModernShell = isIPhone17Pro || isIPhone17Air;
   const [faceIdEnabled, setFaceIdEnabled] = useState<boolean>(() => {
     const raw = localStorage.getItem('faceIdEnabled') ?? localStorage.getItem('ios_face_id_enabled');
     return raw !== 'false';
@@ -674,7 +707,8 @@ export const AppScreens: React.FC<AppScreensProps> = ({
     return () => window.removeEventListener('shopit_cart_updated', handleCartSync);
   }, []);
 
-  const [shopitTab, setShopitTab] = useState<'store' | 'admin' | 'settings'>('store');
+  const [shopitTab, setShopitTab] = useState<'store' | 'orders' | 'admin' | 'settings'>('store');
+  const [shopitOrders, setShopitOrders] = useState<ShopitDeliveryOrder[]>(() => readShopitOrders());
   const [shopitCategory, setShopitCategory] = useState<string>('All');
   const [selectedProduct, setSelectedProduct] = useState<any | null>(null);
   const [selectedProductImageIdx, setSelectedProductImageIdx] = useState<number>(0);
@@ -696,17 +730,28 @@ export const AppScreens: React.FC<AppScreensProps> = ({
     return localStorage.getItem('shopit_theme') || 'cosmic';
   });
 
+  useEffect(() => {
+    const syncOrders = () => setShopitOrders(readShopitOrders());
+    syncOrders();
+    window.addEventListener(SHOPIT_ORDERS_UPDATED_EVENT, syncOrders);
+    return () => window.removeEventListener(SHOPIT_ORDERS_UPDATED_EVENT, syncOrders);
+  }, []);
+
   // Persistent Transfer Modal State (survives app navigation & window blur)
   const [transferModalState, setTransferModalState] = useState<{
     isOpen: boolean;
     step: 'info' | 'receipt' | 'completed';
     currency: 'NGN' | 'USD';
+    subtotal?: number;
+    deliveryFee?: number;
     amount: number;
     destinationAccountName: string;
     destinationAccountNumber: string;
     bankName: string;
     errorMsg?: string;
     pendingTxId?: string;
+    isProductUpload?: boolean;
+    pendingProduct?: any;
   }>(() => {
     const saved = localStorage.getItem('shopit_transfer_modal_state');
     if (saved) {
@@ -718,6 +763,8 @@ export const AppScreens: React.FC<AppScreensProps> = ({
       isOpen: false,
       step: 'info',
       currency: 'USD',
+      subtotal: 0,
+      deliveryFee: 0,
       amount: 0,
       destinationAccountName: '',
       destinationAccountNumber: '',
@@ -750,11 +797,22 @@ export const AppScreens: React.FC<AppScreensProps> = ({
     setTimeout(() => setCopyFeedback(null), 2500);
   };
 
-  const openTransferModal = (totalUSD?: number, totalNGN?: number) => {
+  const openTransferModal = (subtotalUSD?: number, subtotalNGN?: number) => {
     const isLocal = shopitMarket === 'local';
-    const computedUSD = totalUSD !== undefined ? totalUSD : cart.reduce((sum, item) => sum + ((item.usdPrice !== undefined ? item.usdPrice : item.price) * item.qty), 0);
-    const computedNGN = totalNGN !== undefined ? totalNGN : computedUSD * 1500;
-    const amount = isLocal ? computedNGN : computedUSD;
+    const computedSubtotalUSD =
+      subtotalUSD !== undefined
+        ? subtotalUSD
+        : cart.reduce(
+            (sum, item) =>
+              sum + (item.usdPrice !== undefined ? item.usdPrice : item.price) * (item.quantity ?? item.qty ?? 1),
+            0
+          );
+    const computedSubtotalNGN = subtotalNGN !== undefined ? subtotalNGN : computedSubtotalUSD * 1500;
+    const subtotal = isLocal ? computedSubtotalNGN : computedSubtotalUSD;
+    const deliveryFee = getShopitDeliveryFee(isLocal ? 'local' : 'international');
+    const amount = isLocal
+      ? Math.round(subtotal + deliveryFee)
+      : Number((subtotal + deliveryFee).toFixed(2));
     const destName = isLocal ? 'Shopit Store' : 'Shopit International';
     const destAcct = isLocal ? '8099234812' : 'US89 3019 4820 1029 3847 1';
     const bank = isLocal ? 'MoniBank' : 'Polynational Interbank';
@@ -763,6 +821,8 @@ export const AppScreens: React.FC<AppScreensProps> = ({
       isOpen: true,
       step: 'info',
       currency: isLocal ? 'NGN' : 'USD',
+      subtotal,
+      deliveryFee,
       amount,
       destinationAccountName: destName,
       destinationAccountNumber: destAcct,
@@ -775,20 +835,28 @@ export const AppScreens: React.FC<AppScreensProps> = ({
     setTransferModalState(prev => ({ ...prev, isOpen: false }));
   };
 
-  const handlePayWithMonipay = (totalNGN?: number) => {
+  const handlePayWithMonipay = (subtotalNGN?: number) => {
     const destAccountName = 'Shopit Store';
     const destAccountNo = '8099234812';
-    const computedUSD = cart.reduce((sum, item) => sum + ((item.usdPrice !== undefined ? item.usdPrice : item.price) * item.qty), 0);
-    const price = totalNGN !== undefined ? totalNGN : computedUSD * 1500;
+    const computedUSD = cart.reduce(
+      (sum, item) =>
+        sum + (item.usdPrice !== undefined ? item.usdPrice : item.price) * (item.quantity ?? item.qty ?? 1),
+      0
+    );
+    const subtotal = subtotalNGN !== undefined ? subtotalNGN : computedUSD * 1500;
+    const deliveryFee = SHOPIT_DELIVERY_FEE_NGN;
+    const price = Math.round(subtotal + deliveryFee);
     const urlScheme = `monipay://transfer?account=${destAccountNo}&amount=${price}&recipient=${encodeURIComponent(destAccountName)}`;
 
     addLog(`Deep Link Invoked: ${urlScheme}`);
-    onTriggerNotification("Deep Link Redirect", `Redirecting to MoniPay to transfer ₦${price.toLocaleString()} to ${destAccountName}...`);
+    onTriggerNotification("Deep Link Redirect", `Redirecting to MoniPay to transfer ₦${price.toLocaleString()} (incl. ₦${deliveryFee.toLocaleString()} delivery) to ${destAccountName}...`);
 
     setPendingPayment?.({
       bankType: 'monipay',
       recipient: destAccountName,
       accountNo: destAccountNo,
+      subtotal,
+      deliveryFee,
       amount: price,
       items: [...cart]
     });
@@ -796,19 +864,30 @@ export const AppScreens: React.FC<AppScreensProps> = ({
     setActiveApp('monipay');
   };
 
-  const handlePayWithPolynational = (totalUSD?: number) => {
+  const handlePayWithPolynational = (subtotalUSD?: number) => {
     const destAccountName = 'Shopit International';
     const destAccountNo = 'US89 3019 4820 1029 3847 1';
-    const price = totalUSD !== undefined ? totalUSD : cart.reduce((sum, item) => sum + ((item.usdPrice !== undefined ? item.usdPrice : item.price) * item.qty), 0);
+    const subtotal =
+      subtotalUSD !== undefined
+        ? subtotalUSD
+        : cart.reduce(
+            (sum, item) =>
+              sum + (item.usdPrice !== undefined ? item.usdPrice : item.price) * (item.quantity ?? item.qty ?? 1),
+            0
+          );
+    const deliveryFee = SHOPIT_DELIVERY_FEE_USD;
+    const price = Number((subtotal + deliveryFee).toFixed(2));
     const urlScheme = `polynational://wire?iban=${encodeURIComponent(destAccountNo)}&amount=${price}&recipient=${encodeURIComponent(destAccountName)}`;
 
     addLog(`Deep Link Invoked: ${urlScheme}`);
-    onTriggerNotification("Deep Link Redirect", `Redirecting to Polynational to transfer $${price.toLocaleString()} to ${destAccountName}...`);
+    onTriggerNotification("Deep Link Redirect", `Redirecting to Polynational to transfer $${price.toLocaleString()} (incl. $${deliveryFee.toFixed(2)} delivery) to ${destAccountName}...`);
 
     setPendingPayment?.({
       bankType: 'polynational',
       recipient: destAccountName,
       iban: destAccountNo,
+      subtotal,
+      deliveryFee,
       amount: price,
       items: [...cart]
     });
@@ -961,51 +1040,75 @@ export const AppScreens: React.FC<AppScreensProps> = ({
       return;
     }
 
-    // Standard Store Cart Purchase
+    // Standard Store Cart Purchase -> Schedule delivery according to NGN / USD rules
     try {
       await buyShopitProductsInIDB(cart);
     } catch (err: any) {
       console.warn('IndexedDB transaction error during purchase:', err);
     }
 
-    const savedInv = localStorage.getItem('storage_inventory');
-    let inv: any[] = savedInv ? JSON.parse(savedInv) : [];
+    const orderCurrency = transferModalState.currency;
+    const deliveryFee =
+      transferModalState.deliveryFee ?? getShopitDeliveryFee(orderCurrency);
+    const subtotal =
+      transferModalState.subtotal ?? Math.max(0, transferModalState.amount - deliveryFee);
 
-    const timeStr = systemTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const newItems = cart.map(item => ({
-      id: 'inv_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
-      productId: item.id,
-      name: item.name,
-      category: item.category || 'General',
-      quantity: item.qty,
-      unitPriceUSD: item.usdPrice !== undefined ? item.usdPrice : item.price,
-      acquiredTime: `${systemTime.toLocaleDateString()} ${timeStr}`,
-      status: 'In Stock',
-      location: 'Main Warehouse',
-      img: item.img
-    }));
+    const order = createShopitDeliveryOrderFromPurchase({
+      items: cart,
+      currency: orderCurrency,
+      subtotal,
+      deliveryFee,
+      totalPaid: transferModalState.amount,
+      paymentMethod: transferModalState.bankName,
+      orderNumber: transferModalState.pendingTxId,
+    });
 
-    inv = [...newItems, ...inv];
-    localStorage.setItem('storage_inventory', JSON.stringify(inv));
-    window.dispatchEvent(new Event('storage_inventory_updated'));
+    const etaStr = new Date(order.deliveredAt).toLocaleDateString([], {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
 
     setCart([]);
     localStorage.setItem('shopit_cart', JSON.stringify([]));
     window.dispatchEvent(new Event('shopit_cart_updated'));
 
     onTriggerNotification(
-      "Order Released",
-      `Transfer verified! Your order of ${cart.length} item(s) has been released to Storage.`
+      "Order Confirmed",
+      orderCurrency === 'USD'
+        ? `Transfer verified! Ships to Nigeria in ${order.shipToNigeriaDays} days, then ${order.deliveryWorkingDays} working days.`
+        : `Transfer verified! Delivery arrives in ${order.deliveryWorkingDays} working days (${etaStr}).`
     );
-    addLog(`Shopit: Payment receipt attached & goods released for tx ${transferModalState.pendingTxId}`);
+    addLog(`Shopit: Payment receipt attached & order ${order.orderNumber} scheduled (ETA ${etaStr}).`);
+
+    const feeText =
+      orderCurrency === 'NGN'
+        ? `₦${deliveryFee.toLocaleString()}`
+        : `$${deliveryFee.toFixed(2)}`;
+    const subtotalText =
+      orderCurrency === 'NGN'
+        ? `₦${subtotal.toLocaleString()}`
+        : `$${subtotal.toLocaleString()}`;
+    const totalText =
+      orderCurrency === 'NGN'
+        ? `₦${transferModalState.amount.toLocaleString()}`
+        : `$${transferModalState.amount.toLocaleString()}`;
+
+    const shippingScheduleNote =
+      orderCurrency === 'USD'
+        ? `1. International transit to Nigeria: ${order.shipToNigeriaDays} days (an email will notify you once it arrives in Nigeria).\n2. Local delivery (${order.deliveryWorkingDays} working days, excluding weekends) starts once it arrives in Nigeria (est. ${etaStr}).`
+        : `Your Naira order will be delivered in ${order.deliveryWorkingDays} working days (estimated delivery: ${etaStr}, excluding weekends). An email will be sent once delivered to your Storage App.`;
 
     window.dispatchEvent(new CustomEvent('send_virtual_mail', {
       detail: {
         sender: 'Shopit Orders',
         senderEmail: 'orders@shopit.com',
-        subject: `Order Confirmation & Receipt: ${transferModalState.pendingTxId}`,
-        preview: `Payment verified via ${transferModalState.bankName}. Goods released.`,
-        body: `Dear Customer,\n\nWe have verified your manual transfer of ${transferModalState.currency === 'NGN' ? `₦${transferModalState.amount.toLocaleString()}` : `$${transferModalState.amount.toLocaleString()}`} via ${transferModalState.bankName}.\n\nReceipt File: ${receiptFileName}\nReference ID: ${transferModalState.pendingTxId}\n\nYour items have been officially released and registered in your Storage App.\n\nThank you for shopping with Shopit!`
+        senderPhoto: '🛒',
+        toName: myName,
+        toEmail: myEmail,
+        subject: `Order Confirmation & Receipt: ${order.orderNumber}`,
+        preview: `Payment verified (${totalText} incl. ${feeText} delivery). Shipping scheduled.`,
+        body: `Dear ${myName},\n\nWe have verified your manual transfer of ${totalText} via ${transferModalState.bankName}.\n\nSubtotal: ${subtotalText}\nDelivery Fee: ${feeText}\nTotal Paid: ${totalText}\nReceipt File: ${receiptFileName}\nOrder Reference: ${order.orderNumber}\n\nItems Ordered:\n${formatShopitOrderLineSummary(order.items)}\n\nDelivery Timeline:\n${shippingScheduleNote}\n\nThank you for shopping with Shopit!`
       }
     }));
 
@@ -1036,6 +1139,11 @@ export const AppScreens: React.FC<AppScreensProps> = ({
   const [newProdName, setNewProdName] = useState('');
   const [newProdPrice, setNewProdPrice] = useState('');
   const [newProdCategory, setNewProdCategory] = useState('Clothes');
+  const [newProdElectronicsType, setNewProdElectronicsType] = useState<ElectronicsSubType>('standard');
+  const [newProdDeviceUsability, setNewProdDeviceUsability] = useState<DeviceUsability | ''>('');
+  const [newProdDeviceModel, setNewProdDeviceModel] = useState<ShopitDeviceModelLabel>('iPhone 17 Pro');
+  const [newProdDeviceColor, setNewProdDeviceColor] = useState<PhoneChassisColor>('orange');
+  const [newProdDeviceStorage, setNewProdDeviceStorage] = useState<DeviceStorageCapacity>('256GB');
   const [newProdStock, setNewProdStock] = useState('10');
   const [newProdImages, setNewProdImages] = useState<string[]>([]);
   const [isUploadingProdImgs, setIsUploadingProdImgs] = useState(false);
@@ -1052,45 +1160,102 @@ export const AppScreens: React.FC<AppScreensProps> = ({
   });
   const [isStorageSettingsOpen, setIsStorageSettingsOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmSwitchDeviceItem, setConfirmSwitchDeviceItem] = useState<any | null>(null);
 
   useEffect(() => {
     localStorage.setItem('storage_theme', storageTheme);
   }, [storageTheme]);
   const [inventory, setInventory] = useState<any[]>(() => {
-    const saved = localStorage.getItem('storage_inventory');
-    return saved ? JSON.parse(saved) : [];
+    try {
+      const saved = localStorage.getItem('storage_inventory');
+      const parsed = saved ? JSON.parse(saved) : [];
+      const { list: reconciled } = syncDeliveredShopitOrdersToStorage(
+        Array.isArray(parsed) ? parsed : []
+      );
+      return ensureBaseDeviceInStorage(reconciled, getActiveICloudAccountId()).list;
+    } catch {
+      return ensureBaseDeviceInStorage([], getActiveICloudAccountId()).list;
+    }
   });
 
-  // Load heavy data from IndexedDB on AppScreens mount
+  // Read & reconcile Storage inventory from localStorage + IndexedDB + delivered Shopit orders
+  // without blindly overwriting stores on mount (since multiple AppScreens instances exist).
   useEffect(() => {
-    const initHeavyData = async () => {
-      try {
-        await migrateFromLocalStorageToIndexedDB(['storage_inventory']);
+    let cancelled = false;
 
-        const dbInv = await getHeavyItem<any[]>('storage_inventory');
-        if (dbInv && Array.isArray(dbInv)) {
-          setInventory(dbInv);
+    const refreshInventoryFromStores = async () => {
+      try {
+        let lsList: any[] = [];
+        try {
+          const saved = localStorage.getItem('storage_inventory');
+          const parsed = saved ? JSON.parse(saved) : [];
+          if (Array.isArray(parsed)) lsList = parsed;
+        } catch {
+          lsList = [];
+        }
+
+        let dbInv: any[] | null = null;
+        try {
+          const rawDb = await getHeavyItem<any[]>('storage_inventory');
+          if (Array.isArray(rawDb)) dbInv = rawDb;
+        } catch {
+          dbInv = null;
+        }
+
+        if (cancelled) return;
+
+        let baseList = lsList;
+        if (dbInv && (lsList.length === 0 || (lsList.length <= 1 && dbInv.length > lsList.length))) {
+          baseList = dbInv;
+        }
+
+        let ordersToSync = readShopitOrders();
+        if (ordersToSync.length === 0) {
+          try {
+            const dbOrders = await getHeavyItem<ShopitDeliveryOrder[]>(SHOPIT_ORDERS_STORAGE_KEY);
+            if (Array.isArray(dbOrders) && dbOrders.length > 0) {
+              ordersToSync = dbOrders;
+            }
+          } catch {
+            // ignore
+          }
+        }
+
+        const { list: reconciled, changed: recChanged } =
+          syncDeliveredShopitOrdersToStorage(baseList, ordersToSync);
+        const { list: withBase, changed: baseChanged } = ensureBaseDeviceInStorage(
+          reconciled,
+          getActiveICloudAccountId()
+        );
+
+        setInventory(withBase);
+
+        if (recChanged || baseChanged || (lsList.length === 0 && withBase.length > 0)) {
+          try {
+            localStorage.setItem('storage_inventory', JSON.stringify(withBase));
+          } catch {
+            // ignore quota error
+          }
+          void setHeavyItem('storage_inventory', withBase).catch(() => {});
         }
       } catch (e) {
-        console.error("Error loading IndexedDB heavy data in AppScreens:", e);
+        console.error('Error syncing Storage inventory in AppScreens:', e);
       }
     };
-    initHeavyData();
-  }, []);
 
-  useEffect(() => {
-    setHeavyItem('storage_inventory', inventory);
-    localStorage.setItem('storage_inventory', JSON.stringify(inventory));
-  }, [inventory]);
+    void refreshInventoryFromStores();
 
-  useEffect(() => {
     const handleInvSync = () => {
-      const saved = localStorage.getItem('storage_inventory');
-      if (saved) setInventory(JSON.parse(saved));
+      void refreshInventoryFromStores();
     };
     window.addEventListener('storage_inventory_updated', handleInvSync);
-    return () => window.removeEventListener('storage_inventory_updated', handleInvSync);
-  }, []);
+    window.addEventListener(SHOPIT_ORDERS_UPDATED_EVENT, handleInvSync);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('storage_inventory_updated', handleInvSync);
+      window.removeEventListener(SHOPIT_ORDERS_UPDATED_EVENT, handleInvSync);
+    };
+  }, [appId]);
 
   const [inventorySearch, setInventorySearch] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
@@ -1399,7 +1564,6 @@ export const AppScreens: React.FC<AppScreensProps> = ({
   const [pinLocation, setPinLocation] = useState<'Yonkers Pier' | 'AI Lab Studio' | null>(null);
 
   // SETTINGS COMPONENT STATE
-  const [simName, setSimName] = useState('Edward’s iPhone 17');
   const [batteryHealthPercentage, setBatteryHealthPercentage] = useState(100);
 
   // RENDERING HELPERS FOR SELECTIVE APPS
@@ -4181,7 +4345,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 <div className="flex items-center gap-3">
                   <div
                     className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
-                      isIPhone17Pro
+                      isModernShell
                         ? 'bg-gradient-to-tr from-amber-500/30 to-stone-300/20 border border-amber-300/40 text-amber-300'
                         : 'bg-white/10 border border-white/15 text-zinc-300'
                     }`}
@@ -4193,32 +4357,46 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                       Current Chassis
                     </p>
                     <h3 className="text-base font-extrabold tracking-tight text-white">
-                      {isIPhone17Pro ? 'iPhone 17 Pro' : 'iPhone 17 Standard'}
+                      {deviceModel === 'standard'
+                        ? 'iPhone 17 Standard'
+                        : formatDeviceModelLabel(deviceModel)}
                     </h3>
                   </div>
                 </div>
                 <span
                   className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0 ${
-                    isIPhone17Pro
+                    isModernShell
                       ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
                       : 'bg-zinc-800 text-zinc-300 border border-zinc-700'
                   }`}
                 >
-                  {isIPhone17Pro ? 'Active' : 'Base'}
+                  {isModernShell ? 'Active' : 'Base'}
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-2 pt-1 text-left">
                 <div className="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                  <p className="text-[9px] uppercase tracking-wider text-zinc-400 font-semibold">Color Finish</p>
+                  <p className="text-xs font-bold text-white mt-0.5">
+                    {formatChassisColorLabel(chassisColor)}
+                  </p>
+                </div>
+                <div className="bg-white/5 rounded-xl p-2.5 border border-white/10">
+                  <p className="text-[9px] uppercase tracking-wider text-zinc-400 font-semibold">Storage</p>
+                  <p className="text-xs font-bold text-white mt-0.5 tabular-nums">
+                    {deviceStorage}
+                  </p>
+                </div>
+                <div className="bg-white/5 rounded-xl p-2.5 border border-white/10">
                   <p className="text-[9px] uppercase tracking-wider text-zinc-400 font-semibold">Dimensions</p>
                   <p className="text-xs font-bold text-white mt-0.5 tabular-nums">
-                    {isIPhone17Pro ? '70.6 × 146.6 mm' : 'Standard Frame'}
+                    {isIPhone17Air ? 'Ultra-Thin 5.6 mm' : isIPhone17Pro ? '70.6 × 146.6 mm' : 'Standard Frame'}
                   </p>
                 </div>
                 <div className="bg-white/5 rounded-xl p-2.5 border border-white/10">
                   <p className="text-[9px] uppercase tracking-wider text-zinc-400 font-semibold">Aspect Ratio</p>
                   <p className="text-xs font-bold text-white mt-0.5 tabular-nums">
-                    {isIPhone17Pro ? '19.5:9 (393×852)' : '390×844 Shell'}
+                    {isModernShell ? '19.5:9 (393×852)' : '390×844 Shell'}
                   </p>
                 </div>
               </div>
@@ -4227,12 +4405,12 @@ export const AppScreens: React.FC<AppScreensProps> = ({
             {/* Upgrade Features Checklist */}
             <div className="bg-white rounded-2xl border border-zinc-200/70 p-3.5 space-y-2.5 shadow-xs text-left">
               <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider">
-                iPhone 17 Pro Hardware Enhancements
+                {isIPhone17Air ? 'iPhone 17 Air Hardware' : 'iPhone 17 Pro Hardware Enhancements'}
               </p>
               <div className="space-y-2 text-xs text-zinc-700">
                 <div className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-                  <span>Precision 70.6mm × 146.6mm titanium proportions with 19.5:9 slim-bezel display.</span>
+                  <span>Precision titanium proportions with 19.5:9 slim-bezel display.</span>
                 </div>
                 <div className="flex items-start gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
@@ -4246,7 +4424,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
             </div>
 
             {/* Upgrade Action */}
-            {!isIPhone17Pro ? (
+            {!isModernShell ? (
               <button
                 id="settings_upgrade_iphone17pro_btn"
                 type="button"
@@ -4267,7 +4445,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
               <div className="space-y-2.5">
                 <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
                   <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Your simulator is running iPhone 17 Pro hardware ({deviceModel}).</span>
+                  <span>Your simulator is running {formatDeviceModelLabel(deviceModel)} hardware.</span>
                 </div>
                 <button
                   id="settings_hardware_goto_action_btn"
@@ -4288,7 +4466,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
       );
     }
 
-    if (isActionButtonSettingsOpen && isIPhone17Pro) {
+    if (isActionButtonSettingsOpen && isModernShell) {
       const installedApps = getInstalledSimulatorApps(storeItems);
       const searchNorm = actionAppSearch.trim().toLowerCase();
       const filteredApps = searchNorm
@@ -4947,9 +5125,13 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                   type="text" 
                   value={firstName} 
                   onChange={(e) => {
-                    setFirstName(e.target.value);
+                    const nextFirst = e.target.value;
+                    setFirstName(nextFirst);
+                    if (!isDeviceNameCustomized()) {
+                      setDeviceName(formatDefaultDeviceName(nextFirst, deviceModel), false);
+                    }
                     const updateEvent = new CustomEvent('monipay_profile_updated', {
-                      detail: { firstName: e.target.value, lastName }
+                      detail: { firstName: nextFirst, lastName }
                     });
                     window.dispatchEvent(updateEvent);
                   }} 
@@ -5185,7 +5367,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
               <div className="flex items-center gap-2.5">
                 <div
                   className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                    isIPhone17Pro ? 'bg-amber-500 text-white' : 'bg-zinc-800 text-zinc-100'
+                    isModernShell ? 'bg-amber-500 text-white' : 'bg-zinc-800 text-zinc-100'
                   }`}
                 >
                   <Smartphone className="w-4 h-4" />
@@ -5195,10 +5377,10 @@ export const AppScreens: React.FC<AppScreensProps> = ({
               <div className="flex items-center gap-1.5 text-zinc-400">
                 <span
                   className={`text-[11px] font-semibold ${
-                    isIPhone17Pro ? 'text-amber-600' : 'text-zinc-500'
+                    isModernShell ? 'text-amber-600' : 'text-zinc-500'
                   }`}
                 >
-                  {isIPhone17Pro ? 'iPhone 17 Pro' : 'iPhone 17'}
+                  {formatDeviceModelLabel(deviceModel)}
                 </span>
                 <ChevronRight className="w-4 h-4" />
               </div>
@@ -5218,15 +5400,39 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 <div
                   className="w-7 h-7 rounded-lg text-white flex items-center justify-center shrink-0 shadow-xs"
                   style={{
-                    background: 'linear-gradient(145deg, #f78b45 0%, #dc5e1e 100%)',
+                    background:
+                      PHONE_CHASSIS_COLOR_OPTIONS.find((c) => c.id === chassisColor)?.swatchStyle ||
+                      'linear-gradient(145deg, #f78b45 0%, #dc5e1e 100%)',
                   }}
                 >
-                  <RefreshCw className="w-4 h-4" />
+                  <RefreshCw
+                    className={`w-4 h-4 ${
+                      chassisColor === 'silver' ||
+                      chassisColor === 'cloudwhite' ||
+                      chassisColor === 'lightgold'
+                        ? 'text-zinc-700'
+                        : 'text-white'
+                    }`}
+                  />
                 </div>
                 <span className="text-xs font-semibold text-zinc-900">View Back of iPhone</span>
               </div>
               <div className="flex items-center gap-1.5 text-zinc-400">
-                <span className="text-[11px] font-medium text-orange-600">Flip Phone</span>
+                <span
+                  className={`text-[11px] font-medium ${
+                    chassisColor === 'skyblue'
+                      ? 'text-sky-600'
+                      : chassisColor === 'lightgold'
+                        ? 'text-amber-700'
+                        : chassisColor === 'silver' ||
+                            chassisColor === 'cloudwhite' ||
+                            chassisColor === 'spaceblack'
+                          ? 'text-zinc-700'
+                          : 'text-orange-600'
+                  }`}
+                >
+                  {formatChassisColorLabel(chassisColor)} · Flip Phone
+                </span>
                 <ChevronRight className="w-4 h-4" />
               </div>
             </button>
@@ -5248,7 +5454,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 <ChevronRight className="w-4 h-4" />
               </div>
             </button>
-            {isIPhone17Pro && (
+            {isModernShell && (
               <>
                 <div className="border-t border-zinc-100" />
                 <button
@@ -5497,14 +5703,14 @@ export const AppScreens: React.FC<AppScreensProps> = ({
           <div className="space-y-1.5">
             <p className="text-[8px] font-bold text-zinc-400 uppercase tracking-widest ml-1">Simulated Settings Device</p>
             <div className="bg-white rounded-2xl border border-zinc-200/50 p-1 divide-y divide-zinc-100">
-              <div className="p-2.5 flex justify-between items-center text-xs">
-                <span className="font-semibold text-zinc-700 flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-emerald-500" /> Device Name</span>
+              <div className="p-2.5 flex justify-between items-center text-xs gap-2">
+                <span className="font-semibold text-zinc-700 flex items-center gap-1.5 shrink-0"><ShieldCheck className="w-3.5 h-3.5 text-emerald-500" /> Device Name</span>
                 <input 
                   id="settings_device_name_input"
                   type="text" 
-                  value={simName}
-                  onChange={(e) => setSimName(e.target.value)}
-                  className="bg-transparent text-right font-semibold text-zinc-500 text-xs focus:outline-none focus:ring-1 focus:ring-zinc-400 px-1 rounded"
+                  value={deviceName}
+                  onChange={(e) => updateDeviceName(e.target.value)}
+                  className="bg-transparent text-right font-semibold text-zinc-600 text-xs focus:outline-none focus:ring-1 focus:ring-zinc-400 px-1.5 py-0.5 rounded min-w-0 flex-1"
                 />
               </div>
 
@@ -5590,9 +5796,26 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 <span className="font-mono text-zinc-400 text-[10px]">Apple A19 Bionic SP</span>
               </div>
 
-              <div className="p-2.5 flex justify-between items-center text-xs">
-                <span className="font-semibold text-zinc-700 flex items-center gap-1.5"><HardDrive className="w-3.5 h-3.5 text-purple-500" /> System ROM Storage</span>
-                <span className="font-mono text-zinc-400 text-[10px]">512 GB Solid NVMe</span>
+              <div className="p-2.5 flex justify-between items-center text-xs" id="settings_active_color_row">
+                <span className="font-semibold text-zinc-700 flex items-center gap-1.5">
+                  <span
+                    className="w-3.5 h-3.5 rounded-full border border-black/15 inline-block shrink-0"
+                    style={{
+                      background:
+                        PHONE_CHASSIS_COLOR_OPTIONS.find((c) => c.id === chassisColor)?.swatchStyle ||
+                        'linear-gradient(145deg, #f78b45 0%, #dc5e1e 100%)',
+                    }}
+                  />
+                  <span>Phone Color</span>
+                </span>
+                <span className="font-mono text-zinc-500 text-[10px] font-semibold">
+                  {formatChassisColorLabel(chassisColor)}
+                </span>
+              </div>
+
+              <div className="p-2.5 flex justify-between items-center text-xs" id="settings_active_storage_row">
+                <span className="font-semibold text-zinc-700 flex items-center gap-1.5"><HardDrive className="w-3.5 h-3.5 text-purple-500" /> Device Storage</span>
+                <span className="font-mono text-zinc-500 text-[10px] font-semibold">{deviceStorage} Solid NVMe</span>
               </div>
             </div>
           </div>
@@ -5899,9 +6122,13 @@ export const AppScreens: React.FC<AppScreensProps> = ({
       setCart(updated);
     };
 
-    // Computes cart subtotal based on current active storefront market NGN vs USD
-    const cartTotalUSD = cart.reduce((sum, it) => sum + (getProductPriceVal(it) * it.quantity), 0);
-    const cartTotalNGN = cartTotalUSD * 1500;
+    // Computes cart subtotal + delivery fee based on active market (NGN vs USD)
+    const cartSubtotalUSD = cart.reduce((sum, it) => sum + (getProductPriceVal(it) * (it.quantity ?? it.qty ?? 1)), 0);
+    const cartSubtotalNGN = cartSubtotalUSD * 1500;
+    const cartDeliveryFeeUSD = cart.length > 0 ? SHOPIT_DELIVERY_FEE_USD : 0;
+    const cartDeliveryFeeNGN = cart.length > 0 ? SHOPIT_DELIVERY_FEE_NGN : 0;
+    const cartTotalUSD = Number((cartSubtotalUSD + cartDeliveryFeeUSD).toFixed(2));
+    const cartTotalNGN = Math.round(cartSubtotalNGN + cartDeliveryFeeNGN);
 
     const handleCheckoutSubmit = () => {
       if (cart.length === 0) {
@@ -5984,44 +6211,54 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         window.dispatchEvent(new Event('polynational_external_update'));
       }
 
-      // Register items into Storage inventory
-      const existingInventoryStr = localStorage.getItem('storage_inventory') || '[]';
-      let existingInventory: any[] = [];
-      try {
-        existingInventory = JSON.parse(existingInventoryStr);
-      } catch (e) {}
+      buyShopitProductsInIDB(cart).catch(console.error);
 
-      const boughtItems = cart.map((it: any) => {
-        const itemPriceVal = getProductPriceVal(it);
-        const unitPrice = shopitMarket === 'local' ? (itemPriceVal * 1500) : itemPriceVal;
-        const formattedPrice = shopitMarket === 'local' ? `₦${unitPrice.toLocaleString()}` : `$${unitPrice}`;
-        const currency = shopitMarket === 'local' ? 'NGN' : 'USD';
-        return {
-          ...it,
-          id: 'inv_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
-          purchaseDate: systemTime.toLocaleDateString() + ' ' + systemTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          paidPriceText: formattedPrice,
-          purchasePrice: unitPrice,
-          purchaseCurrency: currency,
-          quantity: it.quantity || 1
-        };
+      const orderCurrency = shopitMarket === 'local' ? 'NGN' : 'USD';
+      const subtotalVal = shopitMarket === 'local' ? cartSubtotalNGN : cartSubtotalUSD;
+      const feeVal = shopitMarket === 'local' ? cartDeliveryFeeNGN : cartDeliveryFeeUSD;
+      const totalVal = shopitMarket === 'local' ? cartTotalNGN : cartTotalUSD;
+
+      const order = createShopitDeliveryOrderFromPurchase({
+        items: cart,
+        currency: orderCurrency,
+        subtotal: subtotalVal,
+        deliveryFee: feeVal,
+        totalPaid: totalVal,
+        paymentMethod: shopitMarket === 'local' ? 'MoniPay Naira Card' : 'Polynational Swiss Card',
+        orderNumber: receiptNo,
       });
 
-      localStorage.setItem('storage_inventory', JSON.stringify([...existingInventory, ...boughtItems]));
+      const etaStr = new Date(order.deliveredAt).toLocaleDateString([], {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+      });
 
       const exactAmountString = shopitMarket === 'local' ? `₦${cartTotalNGN.toLocaleString()}` : `$${cartTotalUSD.toLocaleString()}`;
+      const subtotalString = shopitMarket === 'local' ? `₦${cartSubtotalNGN.toLocaleString()}` : `$${cartSubtotalUSD.toLocaleString()}`;
+      const feeString = shopitMarket === 'local' ? `₦${cartDeliveryFeeNGN.toLocaleString()}` : `$${cartDeliveryFeeUSD.toFixed(2)}`;
       const sourcePortfolioName = shopitMarket === 'local' ? 'MoniPay Naira Wallet' : 'Polynational Swiss USD';
 
       const itemsListText = cart.map((it: any) => {
         const itemPriceVal = getProductPriceVal(it);
+        const qty = it.quantity ?? it.qty ?? 1;
         const singlePriceStr = shopitMarket === 'local' 
           ? `₦${(itemPriceVal * 1500).toLocaleString()}` 
           : `$${itemPriceVal.toLocaleString()}`;
         const rowTotalStr = shopitMarket === 'local'
-          ? `₦${((itemPriceVal * 1500) * (it.quantity || 1)).toLocaleString()}`
-          : `$${(itemPriceVal * (it.quantity || 1)).toLocaleString()}`;
-        return `- ${it.name} [Qty: ${it.quantity || 1} x ${singlePriceStr} = ${rowTotalStr}]`;
+          ? `₦${((itemPriceVal * 1500) * qty).toLocaleString()}`
+          : `$${(itemPriceVal * qty).toLocaleString()}`;
+        const specNote =
+          it.category === 'Electronics' && it.electronicsSubType === 'device' && it.deviceUsability === 'usable'
+            ? ` (${it.deviceModelType || 'iPhone 17 Pro'} • ${formatChassisColorLabel(it.deviceColor)} • ${it.deviceStorage || '256GB'})`
+            : '';
+        return `- ${it.name}${specNote} [Qty: ${qty} x ${singlePriceStr} = ${rowTotalStr}]`;
       }).join('\n');
+
+      const deliveryTimelineNote =
+        orderCurrency === 'USD'
+          ? `1. International transit to Nigeria: ${order.shipToNigeriaDays} days (an email will notify you upon arrival in Nigeria).\n2. Local delivery (${order.deliveryWorkingDays} working days, excluding weekends) starts once it arrives in Nigeria (est. ${etaStr}).`
+          : `Your Naira order will be delivered within ${order.deliveryWorkingDays} working days (estimated delivery: ${etaStr}, excluding weekends). An email will be sent once delivered to your Storage App.`;
 
       // Send transactional mail details
       window.dispatchEvent(new CustomEvent('send_virtual_mail', {
@@ -6029,23 +6266,27 @@ export const AppScreens: React.FC<AppScreensProps> = ({
           sender: 'Shopit Store',
           senderEmail: 'orders@shopit.com',
           senderPhoto: '🛒',
-          toName: 'Edward Azubuike',
+          toName: myName,
           toEmail: myEmail,
           subject: 'Your Shopit Purchase Receipt',
-          preview: `Receipt for your purchase of ${cart.length} item(s) • Total Paid: ${exactAmountString}`,
-          body: `Dear Edward Azubuike,\n\nYour payment has been cleared successfully via direct API ledger extraction.\n\nOrder & Receipt Details:\n- Invoice No: ${receiptNo}\n- Sourced Portfolio: ${sourcePortfolioName}\n- Amount Cleared: ${exactAmountString}\n- Subtotal: ${exactAmountString}\n- Processing Surcharge: $0.00\n- Status: CAPTURED & CLEARED\n\nPurchased Items:\n${itemsListText}\n\nYour modern items are now safely stored inside your virtual "Storage" registry. Open the Storage App on your home screen to deploy or configure real-time express delivery.\n\nThank you for shopping on Shopit!\nCustomer Checkout Operations`
+          preview: `Receipt for ${cart.length} item(s) • Total Paid: ${exactAmountString} (incl. ${feeString} delivery)`,
+          body: `Dear ${myName},\n\nYour payment has been cleared successfully.\n\nOrder & Receipt Details:\n- Invoice No: ${receiptNo}\n- Sourced Portfolio: ${sourcePortfolioName}\n- Subtotal: ${subtotalString}\n- Delivery Fee: ${feeString}\n- Total Paid: ${exactAmountString}\n- Status: CONFIRMED & SCHEDULED\n\nPurchased Items:\n${itemsListText}\n\nDelivery Schedule:\n${deliveryTimelineNote}\n\nThank you for shopping on Shopit!\nCustomer Checkout Operations`
         }
       }));
 
-      onTriggerNotification("Shopit Store", `🛍️ Pay Complete! Deducted ${exactAmountString} from ${shopitMarket === 'local' ? 'MoniPay' : 'Polynational'}`);
+      onTriggerNotification(
+        "Shopit Store",
+        orderCurrency === 'USD'
+          ? `Paid ${exactAmountString}! Ships to Nigeria in ${order.shipToNigeriaDays} days.`
+          : `Paid ${exactAmountString}! Delivery in ${order.deliveryWorkingDays} working days (${etaStr}).`
+      );
 
       // Reset cart
       setCart([]);
       localStorage.setItem('shopit_cart', JSON.stringify([]));
 
-      // Reload storage and checkout registers
+      // Reload checkout registers
       window.dispatchEvent(new Event('shopit_cart_updated'));
-      window.dispatchEvent(new Event('storage_inventory_updated'));
 
       setCheckoutStep('receipt');
     };
@@ -6067,6 +6308,11 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         return;
       }
 
+      if (newProdCategory === 'Electronics' && newProdElectronicsType === 'device' && !newProdDeviceUsability) {
+        setShopitAdminNotice({ type: 'error', msg: 'Please select whether the Electronics Device is Usable or Non-Usable.' });
+        return;
+      }
+
       const inputPrice = parseFloat(newProdPrice);
       if (!Number.isFinite(inputPrice) || inputPrice <= 0) {
         setShopitAdminNotice({ type: 'error', msg: 'Please enter a valid price greater than 0.' });
@@ -6080,6 +6326,9 @@ export const AppScreens: React.FC<AppScreensProps> = ({
           ? newProdImages.slice(0, MAX_SHOPIT_PRODUCT_IMAGES)
           : [defaultFallbackImg];
 
+      const isDevice = newProdCategory === 'Electronics' && newProdElectronicsType === 'device';
+      const isUsable = isDevice && newProdDeviceUsability === 'usable';
+
       const created: ShopitProduct = {
         id: 'p_custom_' + Date.now(),
         name: newProdName.trim(),
@@ -6091,7 +6340,20 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         image: finalImages[0],
         images: finalImages,
         description: newProdDesc.trim() || "Elite performance item designed with high-quality custom specifications.",
-        rating: parseFloat(newProdRating) || 4.8
+        rating: parseFloat(newProdRating) || 4.8,
+        ...(isDevice
+          ? {
+              electronicsSubType: 'device' as const,
+              deviceUsability: newProdDeviceUsability as DeviceUsability,
+              ...(isUsable
+                ? {
+                    deviceModelType: newProdDeviceModel,
+                    deviceColor: newProdDeviceColor,
+                    deviceStorage: newProdDeviceStorage,
+                  }
+                : {}),
+            }
+          : {}),
       };
 
       try {
@@ -6103,6 +6365,11 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         setNewProdDesc('');
         setNewProdRating('4.8');
         setNewProdCurrency('USD');
+        setNewProdElectronicsType('standard');
+        setNewProdDeviceUsability('');
+        setNewProdDeviceModel('iPhone 17 Pro');
+        setNewProdDeviceColor('orange');
+        setNewProdDeviceStorage('256GB');
         setShopitAdminNotice({
           type: 'success',
           msg: `"${created.name}" published free to Shopit catalog (${finalImages.length} ${finalImages.length === 1 ? 'image' : 'images'}).`,
@@ -6167,6 +6434,8 @@ export const AppScreens: React.FC<AppScreensProps> = ({
       ? products 
       : products.filter(p => p.category.toLowerCase() === shopitCategory.toLowerCase());
 
+    const activeDeliveringCount = shopitOrders.filter(o => !o.delivered).length;
+
     return (
       <div className={`flex flex-col h-full ${t.bg} relative font-sans select-none overflow-hidden`} id="shopit_app_panel">
         
@@ -6181,12 +6450,21 @@ export const AppScreens: React.FC<AppScreensProps> = ({
           </div>
 
           {/* Sub-Tabs selection */}
-          <div className="flex bg-black/20 p-0.5 rounded-lg border border-white/5">
+          <div className="flex bg-black/20 p-0.5 rounded-lg border border-white/5 gap-0.5">
             <button
               onClick={() => { setShopitTab('store'); }}
               className={`px-2 py-1 rounded text-[8px] font-bold uppercase transition ${shopitTab === 'store' ? t.accentBg : 'text-zinc-400 hover:text-white'}`}
             >
               Store
+            </button>
+            <button
+              onClick={() => { setShopitTab('orders'); }}
+              className={`px-2 py-1 rounded text-[8px] font-bold uppercase transition flex items-center gap-1 ${shopitTab === 'orders' ? t.accentBg : 'text-zinc-400 hover:text-white'}`}
+            >
+              <span>Orders</span>
+              {activeDeliveringCount > 0 && (
+                <span className="px-1 rounded-full bg-amber-400 text-black text-[7px] font-black">{activeDeliveringCount}</span>
+              )}
             </button>
             <button
               onClick={() => { setShopitTab('admin'); }}
@@ -6378,13 +6656,27 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 )}
               </div>
 
-              {/* Cart Subtotal footer indicators */}
-              <div className="p-3 bg-slate-950 border-t border-slate-850 shrink-0 space-y-2.5">
-                <div className="flex justify-between items-center text-[10px] text-left">
-                  <span className="text-slate-400 font-sans">Subtotal</span>
-                  <span className="text-[#00C37A] font-extrabold font-mono text-[11px] text-right">
-                    {shopitMarket === 'local' ? `₦${cartTotalNGN.toLocaleString()}` : `$${cartTotalUSD.toLocaleString()}`}
-                  </span>
+              {/* Cart Subtotal + Delivery Fee footer indicators */}
+              <div className="p-3 bg-slate-950 border-t border-slate-850 shrink-0 space-y-2">
+                <div className="space-y-1 text-[9px]">
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-400">Subtotal</span>
+                    <span className="text-zinc-200 font-bold font-mono">
+                      {shopitMarket === 'local' ? `₦${cartSubtotalNGN.toLocaleString()}` : `$${cartSubtotalUSD.toLocaleString()}`}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-400">Delivery Fee</span>
+                    <span className="text-amber-400 font-bold font-mono">
+                      {shopitMarket === 'local' ? `₦${cartDeliveryFeeNGN.toLocaleString()}` : `$${cartDeliveryFeeUSD.toFixed(2)}`}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center text-[10px] pt-1 border-t border-white/10">
+                    <span className="text-white font-bold">Total</span>
+                    <span className="text-[#00C37A] font-extrabold font-mono text-[11px]">
+                      {shopitMarket === 'local' ? `₦${cartTotalNGN.toLocaleString()}` : `$${cartTotalUSD.toLocaleString()}`}
+                    </span>
+                  </div>
                 </div>
                 
                 <div className="grid grid-cols-2 gap-2">
@@ -6395,7 +6687,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                         alert("Cart is empty!");
                         return;
                       }
-                      openTransferModal(cartTotalUSD, cartTotalNGN);
+                      openTransferModal(cartSubtotalUSD, cartSubtotalNGN);
                     }}
                     disabled={cart.length === 0}
                     className="py-2.5 px-2 bg-slate-800 hover:bg-slate-750 border border-slate-700 text-white font-bold text-[9px] uppercase tracking-wider rounded-xl transition duration-150 active:scale-95 disabled:opacity-30 cursor-pointer flex items-center justify-center gap-1 shadow-sm"
@@ -6411,7 +6703,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                           alert("Cart is empty!");
                           return;
                         }
-                        handlePayWithMonipay(cartTotalNGN);
+                        handlePayWithMonipay(cartSubtotalNGN);
                       }}
                       disabled={cart.length === 0}
                       className="py-2.5 px-2 bg-[#00C37A] hover:bg-[#00B06F] text-black font-black text-[9px] uppercase tracking-wider rounded-xl transition duration-150 active:scale-95 disabled:opacity-30 cursor-pointer flex items-center justify-center gap-1 shadow-md"
@@ -6426,7 +6718,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                           alert("Cart is empty!");
                           return;
                         }
-                        handlePayWithPolynational(cartTotalUSD);
+                        handlePayWithPolynational(cartSubtotalUSD);
                       }}
                       disabled={cart.length === 0}
                       className="py-2.5 px-2 bg-amber-400 hover:bg-amber-350 text-slate-950 font-black text-[9px] uppercase tracking-wider rounded-xl transition duration-150 active:scale-95 disabled:opacity-30 cursor-pointer flex items-center justify-center gap-1 shadow-md"
@@ -6437,6 +6729,84 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 </div>
               </div>
             </div>
+          </div>
+        ) : shopitTab === 'orders' ? (
+          /* Shopit Delivery & Shipments Tracker */
+          <div className="flex-1 overflow-y-auto p-3 space-y-3 pb-8" id="shopit_orders_panel">
+            <div className={`p-3.5 rounded-2xl flex flex-col text-left space-y-1 ${t.bgCard}`}>
+              <span className="text-[7px] bg-amber-500/15 text-amber-300 border border-amber-500/20 font-black font-mono tracking-wider py-0.5 px-2.5 rounded-full inline-block uppercase self-start">Delivery Logistics</span>
+              <h3 className="text-xs font-black text-white mt-1">Order Shipments &amp; Timeline</h3>
+              <p className={`text-[9px] leading-normal ${t.textMuted}`}>
+                NGN orders arrive in 3–5 working days (Mon–Fri). USD orders ship to Nigeria in 2–3 days first, then 3–5 working days after arrival.
+              </p>
+            </div>
+
+            {shopitOrders.length === 0 ? (
+              <div className={`p-6 rounded-2xl text-center space-y-2 ${t.bgCard}`}>
+                <p className="text-xs font-bold text-white">No Shopit orders yet</p>
+                <p className="text-[9px] text-zinc-400">Purchased items and delivery schedules will appear here.</p>
+              </div>
+            ) : (
+              shopitOrders.map((ord) => {
+                const etaDate = new Date(ord.deliveredAt).toLocaleDateString([], {
+                  weekday: 'short',
+                  month: 'short',
+                  day: 'numeric',
+                });
+                const ngArrivalDate = ord.arrivesNigeriaAt
+                  ? new Date(ord.arrivesNigeriaAt).toLocaleDateString([], {
+                      weekday: 'short',
+                      month: 'short',
+                      day: 'numeric',
+                    })
+                  : null;
+                return (
+                  <div key={ord.id} className={`p-3 rounded-2xl text-left space-y-2 ${t.bgCard}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-black text-white font-mono">{ord.orderNumber}</span>
+                      <span
+                        className={`text-[7.5px] font-black uppercase px-2 py-0.5 rounded-full border ${
+                          ord.delivered
+                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                            : ord.status === 'out_for_delivery'
+                              ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                              : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                        }`}
+                      >
+                        {ord.delivered
+                          ? 'Delivered'
+                          : ord.status === 'out_for_delivery'
+                            ? `In Nigeria (${ord.deliveryWorkingDays}w days)`
+                            : `Shipping to NG (${ord.shipToNigeriaDays}d)`}
+                      </span>
+                    </div>
+                    <div className="text-[8.5px] text-zinc-300 whitespace-pre-line leading-relaxed">
+                      {formatShopitOrderLineSummary(ord.items)}
+                    </div>
+                    <div className="pt-1.5 border-t border-white/10 space-y-0.5 text-[8px] font-mono text-zinc-400">
+                      <div className="flex justify-between">
+                        <span>Total Paid (incl. Delivery):</span>
+                        <strong className="text-[#00C37A]">
+                          {ord.currency === 'NGN' ? `₦${ord.totalPaid.toLocaleString()}` : `$${ord.totalPaid.toLocaleString()}`}
+                        </strong>
+                      </div>
+                      {ord.currency === 'USD' && ngArrivalDate && (
+                        <div className="flex justify-between">
+                          <span>Nigeria Arrival ({ord.shipToNigeriaDays}d):</span>
+                          <span className={ord.arrivalEmailSent ? 'text-emerald-300' : 'text-amber-300'}>
+                            {ngArrivalDate} {ord.arrivalEmailSent ? '✓' : ''}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex justify-between">
+                        <span>{ord.delivered ? 'Delivered On:' : `Est. Delivery (${ord.deliveryWorkingDays} working days):`}</span>
+                        <span className="text-white">{etaDate}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
         ) : shopitTab === 'admin' ? (
           /* Admin Catalog Portal View */
@@ -6506,13 +6876,20 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                   </div>
                 </div>
 
-                {/* Category select - expanded to support new categories */}
+                {/* Category select - expanded to support Electronics Device options */}
                 <div className="space-y-1 text-left">
                   <label className="font-bold uppercase opacity-65 text-[7.5px] tracking-wider">Category</label>
                   <select
                     id="shopit_add_cat_select"
                     value={newProdCategory}
-                    onChange={(e) => setNewProdCategory(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewProdCategory(val);
+                      if (val !== 'Electronics') {
+                        setNewProdElectronicsType('standard');
+                        setNewProdDeviceUsability('');
+                      }
+                    }}
                     className={`w-full rounded-xl p-2.5 text-xs text-white ${t.input}`}
                   >
                     <option value="Clothes">Clothes</option>
@@ -6524,6 +6901,152 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                   </select>
                 </div>
 
+                {/* Electronics -> Sub-type (Standard vs Device) */}
+                {newProdCategory === 'Electronics' && (
+                  <div className="space-y-2.5 p-3 rounded-2xl bg-black/25 border border-white/10 animate-fadeIn">
+                    <div className="space-y-1 text-left">
+                      <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Electronics Option</label>
+                      <div className="grid grid-cols-2 gap-2">
+                        {[
+                          { id: 'standard' as const, label: 'Standard Item' },
+                          { id: 'device' as const, label: 'Device' },
+                        ].map((opt) => (
+                          <button
+                            key={opt.id}
+                            id={`shopit_electronics_type_${opt.id}`}
+                            type="button"
+                            onClick={() => {
+                              setNewProdElectronicsType(opt.id);
+                              if (opt.id === 'standard') setNewProdDeviceUsability('');
+                            }}
+                            className={`py-2 px-2.5 rounded-xl text-[9.5px] font-extrabold border transition cursor-pointer ${
+                              newProdElectronicsType === opt.id
+                                ? 'bg-indigo-600 text-white border-indigo-400 shadow'
+                                : 'bg-black/30 text-zinc-300 border-white/10 hover:bg-black/45'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Device -> Usable vs Non-Usable */}
+                    {newProdElectronicsType === 'device' && (
+                      <div className="space-y-2.5 pt-1 border-t border-white/10">
+                        <div className="space-y-1 text-left">
+                          <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Device Usability</label>
+                          <div className="grid grid-cols-2 gap-2">
+                            {[
+                              { id: 'usable' as const, label: 'Usable' },
+                              { id: 'non-usable' as const, label: 'Non-Usable' },
+                            ].map((u) => (
+                              <button
+                                key={u.id}
+                                id={`shopit_device_usability_${u.id}`}
+                                type="button"
+                                onClick={() => setNewProdDeviceUsability(u.id)}
+                                className={`py-2 px-2.5 rounded-xl text-[9.5px] font-extrabold border transition cursor-pointer ${
+                                  newProdDeviceUsability === u.id
+                                    ? 'bg-[#00C37A] text-black border-emerald-300 shadow'
+                                    : 'bg-black/30 text-zinc-300 border-white/10 hover:bg-black/45'
+                                }`}
+                              >
+                                {u.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Usable Device -> Phone Type, Color, Storage */}
+                        {newProdDeviceUsability === 'usable' && (() => {
+                          const modelColors = getColorsForDeviceModel(newProdDeviceModel);
+                          return (
+                            <div className="space-y-2.5 pt-2 border-t border-white/10 animate-fadeIn">
+                              <div className="space-y-1 text-left">
+                                <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Phone Type</label>
+                                <select
+                                  id="shopit_device_model_select"
+                                  value={newProdDeviceModel}
+                                  onChange={(e) => {
+                                    const nextModel = e.target.value as ShopitDeviceModelLabel;
+                                    setNewProdDeviceModel(nextModel);
+                                    const allowed = getColorsForDeviceModel(nextModel);
+                                    if (!allowed.some((c) => c.id === newProdDeviceColor)) {
+                                      setNewProdDeviceColor(allowed[0]?.id || 'orange');
+                                    }
+                                  }}
+                                  className={`w-full rounded-xl p-2 text-xs text-white ${t.input}`}
+                                >
+                                  <option value="iPhone 17 Pro">17 Pro (iPhone 17 Pro)</option>
+                                  <option value="iPhone 17 Air">17 Air (iPhone 17 Air)</option>
+                                </select>
+                              </div>
+
+                              <div className="space-y-1 text-left">
+                                <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Color</label>
+                                <div className={`grid gap-1.5 ${modelColors.length === 4 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                                  {modelColors.map((col) => {
+                                    const active = newProdDeviceColor === col.id;
+                                    return (
+                                      <button
+                                        key={col.id}
+                                        id={`shopit_device_color_${col.id}`}
+                                        type="button"
+                                        onClick={() => setNewProdDeviceColor(col.id)}
+                                        className={`py-1.5 px-1.5 rounded-xl border flex flex-col items-center gap-1 transition cursor-pointer ${
+                                          active
+                                            ? 'bg-white/15 border-[#00C37A] text-white'
+                                            : 'bg-black/30 border-white/10 text-zinc-300'
+                                        }`}
+                                      >
+                                        <span
+                                          className="w-4 h-4 rounded-full border border-white/30"
+                                          style={{ background: col.swatchStyle }}
+                                        />
+                                        <span className="text-[8.5px] font-bold">{col.label}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              <div className="space-y-1 text-left">
+                                <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Storage</label>
+                                <div className="grid grid-cols-3 gap-1.5">
+                                  {DEVICE_STORAGE_OPTIONS.map((cap) => {
+                                    const active = newProdDeviceStorage === cap;
+                                    return (
+                                      <button
+                                        key={cap}
+                                        id={`shopit_device_storage_${cap}`}
+                                        type="button"
+                                        onClick={() => setNewProdDeviceStorage(cap)}
+                                        className={`py-1.5 rounded-xl border text-[9.5px] font-extrabold font-mono transition cursor-pointer ${
+                                          active
+                                            ? 'bg-indigo-600 text-white border-indigo-400'
+                                            : 'bg-black/30 text-zinc-300 border-white/10'
+                                        }`}
+                                      >
+                                        {cap}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Rating, Description & Images — shown once Electronics Device usability (if Device) is selected */}
+                {(newProdCategory !== 'Electronics' ||
+                  newProdElectronicsType !== 'device' ||
+                  newProdDeviceUsability !== '') && (
+                  <>
                 {/* Rating & Short description fields */}
                 <div className="grid grid-cols-2 gap-3 animate-fadeIn">
                   <div className="space-y-1 text-left">
@@ -6651,6 +7174,8 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                     </div>
                   )}
                 </div>
+                  </>
+                )}
 
                 {shopitAdminNotice && (
                   <div
@@ -6673,7 +7198,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
               <button
                 id="shopit_add_submit_btn"
                 type="submit"
-                disabled={isUploadingProdImgs}
+                disabled={isUploadingProdImgs || (newProdCategory === 'Electronics' && newProdElectronicsType === 'device' && !newProdDeviceUsability)}
                 className="w-full py-2.5 bg-indigo-650 hover:bg-indigo-600 disabled:opacity-50 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl transition duration-150 shadow-md cursor-pointer text-center"
               >
                 Publish Product (Free)
@@ -7007,6 +7532,22 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 <div className="space-y-1 text-left">
                   <h3 className="text-[12.5px] font-black uppercase text-white tracking-wide leading-tight">{selectedProduct.name}</h3>
                   <p className="text-[#00C37A] text-xs font-black font-sans">{getProductPriceDisplay(selectedProduct)}</p>
+                  {selectedProduct.category === 'Electronics' && selectedProduct.electronicsSubType === 'device' && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      <span className={`text-[7.5px] font-black uppercase px-2 py-0.5 rounded-full border ${
+                        selectedProduct.deviceUsability === 'usable'
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                          : 'bg-zinc-800 text-zinc-300 border-white/10'
+                      }`}>
+                        {selectedProduct.deviceUsability === 'usable' ? 'Usable Device' : 'Non-Usable Device'}
+                      </span>
+                      {selectedProduct.deviceUsability === 'usable' && (
+                        <span className="text-[7.5px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-400/30">
+                          {selectedProduct.deviceModelType || 'iPhone 17 Pro'} · {formatChassisColorLabel(selectedProduct.deviceColor)} · {selectedProduct.deviceStorage || '256GB'}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Star Verified Grade Badge */}
@@ -7081,11 +7622,25 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                   </div>
 
                   <div className="space-y-3 text-left text-zinc-200">
-                    <div className="bg-black/35 p-2 rounded-xl flex justify-between items-center text-[9px] border border-white/5 font-sans">
-                      <span className="text-zinc-400 font-sans text-left">Total Due Amount:</span>
-                      <span className="text-amber-400 font-black font-sans text-right">
-                        {shopitMarket === 'local' ? `₦${cartTotalNGN.toLocaleString()}` : `$${cartTotalUSD.toLocaleString()}`}
-                      </span>
+                    <div className="bg-black/35 p-2.5 rounded-xl space-y-1 text-[8.5px] border border-white/5 font-sans">
+                      <div className="flex justify-between items-center text-zinc-400">
+                        <span>Items Subtotal:</span>
+                        <span className="font-mono text-zinc-200">
+                          {shopitMarket === 'local' ? `₦${cartSubtotalNGN.toLocaleString()}` : `$${cartSubtotalUSD.toLocaleString()}`}
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-center text-zinc-400">
+                        <span>Delivery Fee:</span>
+                        <span className="font-mono text-zinc-200">
+                          {shopitMarket === 'local' ? `₦${cartDeliveryFeeNGN.toLocaleString()}` : `$${cartDeliveryFeeUSD.toFixed(2)}`}
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-center text-[9px] pt-1 border-t border-white/10">
+                        <span className="text-zinc-300 font-bold text-left">Total Due Amount:</span>
+                        <span className="text-amber-400 font-black font-sans text-right">
+                          {shopitMarket === 'local' ? `₦${cartTotalNGN.toLocaleString()}` : `$${cartTotalUSD.toLocaleString()}`}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="p-2 bg-zinc-900/60 rounded-xl border border-zinc-850 text-[8px] space-y-0.5 text-left">
@@ -7228,6 +7783,14 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                       <span>Card Sourced:</span>
                       <strong className="text-white font-mono">**** {checkoutCardNum.replace(/\s/g, '').slice(-4)}</strong>
                     </div>
+                    <div className="flex justify-between items-center text-zinc-400">
+                      <span>Subtotal / Delivery:</span>
+                      <strong className="text-zinc-200 font-mono">
+                        {shopitMarket === 'local'
+                          ? `₦${cartSubtotalNGN.toLocaleString()} + ₦${cartDeliveryFeeNGN.toLocaleString()}`
+                          : `$${cartSubtotalUSD.toLocaleString()} + $${cartDeliveryFeeUSD.toFixed(2)}`}
+                      </strong>
+                    </div>
                     <div className="flex justify-between items-center text-zinc-400 border-t border-white/5 pt-1.5">
                       <span className="font-bold text-zinc-300">Total Charged:</span>
                       <strong className="text-[#00C37A] font-extrabold font-mono text-[9.5px]">
@@ -7237,7 +7800,9 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                   </div>
 
                   <div className="p-2 bg-emerald-500/10 border border-emerald-500/15 rounded-xl text-[7.5px] text-emerald-400 leading-normal text-left">
-                    📬 Transactional receipts have been sent to your Mails inbox. Bought items registered inside your <strong>Storage App</strong>.
+                    📬 Receipt sent to Mail. {shopitMarket === 'local'
+                      ? 'Order delivers within 3–5 working days (excluding weekends) to your Storage App.'
+                      : 'Ships to Nigeria in 2–3 days (arrival email sent), then delivers within 3–5 working days to your Storage App.'} Track status in <strong>Orders</strong>.
                   </div>
 
                   <button
@@ -7288,11 +7853,33 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                   </div>
 
                   {/* Amount Box */}
-                  <div className="bg-slate-950 p-2.5 rounded-xl border border-white/5 flex justify-between items-center text-[9.5px]">
-                    <span className="text-zinc-400 font-medium">Total Amount:</span>
-                    <span className="text-[#00C37A] font-black font-mono text-[11px]">
-                      {transferModalState.currency === 'NGN' ? `₦${transferModalState.amount.toLocaleString()}` : `$${transferModalState.amount.toLocaleString()}`}
-                    </span>
+                  <div className="bg-slate-950 p-2.5 rounded-xl border border-white/5 space-y-1 text-[8.5px]">
+                    {!transferModalState.isProductUpload && (transferModalState.deliveryFee || 0) > 0 && (
+                      <>
+                        <div className="flex justify-between items-center text-zinc-400">
+                          <span>Subtotal:</span>
+                          <span className="font-mono text-zinc-200">
+                            {transferModalState.currency === 'NGN'
+                              ? `₦${(transferModalState.subtotal ?? 0).toLocaleString()}`
+                              : `$${(transferModalState.subtotal ?? 0).toLocaleString()}`}
+                          </span>
+                        </div>
+                        <div className="flex justify-between items-center text-zinc-400">
+                          <span>Delivery Fee:</span>
+                          <span className="font-mono text-zinc-200">
+                            {transferModalState.currency === 'NGN'
+                              ? `₦${(transferModalState.deliveryFee ?? 0).toLocaleString()}`
+                              : `$${(transferModalState.deliveryFee ?? 0).toFixed(2)}`}
+                          </span>
+                        </div>
+                      </>
+                    )}
+                    <div className="flex justify-between items-center text-[9.5px] pt-0.5">
+                      <span className="text-zinc-400 font-medium">Total Amount:</span>
+                      <span className="text-[#00C37A] font-black font-mono text-[11px]">
+                        {transferModalState.currency === 'NGN' ? `₦${transferModalState.amount.toLocaleString()}` : `$${transferModalState.amount.toLocaleString()}`}
+                      </span>
+                    </div>
                   </div>
 
                   {/* Copyable Details */}
@@ -7476,7 +8063,9 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                     <div className="w-9 h-9 rounded-full bg-emerald-500/20 text-[#00C37A] flex items-center justify-center mx-auto text-base mb-1">
                       ✓
                     </div>
-                    <h4 className="text-[11px] font-black uppercase text-white tracking-wider m-0 leading-tight">Order Released Successfully!</h4>
+                    <h4 className="text-[11px] font-black uppercase text-white tracking-wider m-0 leading-tight">
+                      {transferModalState.isProductUpload ? 'Product Published!' : 'Order Confirmed & Scheduled!'}
+                    </h4>
                     <p className="text-[7.5px] text-zinc-400 font-mono mt-0.5 m-0 leading-none">Receipt Ref: {transferModalState.pendingTxId}</p>
                   </div>
 
@@ -7489,6 +8078,16 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                       <span>Receipt Attached:</span>
                       <strong className="text-emerald-400 font-mono truncate max-w-[120px]">{receiptFileName || 'receipt_attached.png'}</strong>
                     </div>
+                    {!transferModalState.isProductUpload && (transferModalState.deliveryFee || 0) > 0 && (
+                      <div className="flex justify-between items-center text-zinc-400">
+                        <span>Delivery Fee:</span>
+                        <strong className="text-zinc-200 font-mono">
+                          {transferModalState.currency === 'NGN'
+                            ? `₦${(transferModalState.deliveryFee ?? 0).toLocaleString()}`
+                            : `$${(transferModalState.deliveryFee ?? 0).toFixed(2)}`}
+                        </strong>
+                      </div>
+                    )}
                     <div className="flex justify-between items-center text-zinc-400 border-t border-white/5 pt-1.5">
                       <span className="font-bold text-zinc-300">Total Paid:</span>
                       <strong className="text-[#00C37A] font-extrabold font-mono text-[9.5px]">
@@ -7498,7 +8097,9 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                   </div>
 
                   <div className="p-2 bg-emerald-500/10 border border-emerald-500/15 rounded-xl text-[7.5px] text-emerald-400 leading-normal text-left">
-                    📬 Order logged to Firestore & items stored inside your <strong>Storage App</strong>.
+                    {transferModalState.isProductUpload
+                      ? '✓ Catalog item is now live inside the Shopit Store.'
+                      : '📬 Delivery scheduled! Track arrival in Shopit > Orders or Storage App (email updates sent automatically).'}
                   </div>
 
                   <button
@@ -7669,7 +8270,12 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 return it;
               }).filter(it => it.quantity > 0);
               
-              localStorage.setItem('storage_inventory', JSON.stringify(nextInv));
+              try {
+                localStorage.setItem('storage_inventory', JSON.stringify(nextInv));
+              } catch {
+                // ignore quota error
+              }
+              void setHeavyItem('storage_inventory', nextInv).catch(() => {});
               return nextInv;
             });
 
@@ -7722,6 +8328,11 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         return;
       }
 
+      if (selectedTransferItem.isCurrentDevice) {
+        setTransferError("You cannot transfer a phone while it is In Use. Switch to another phone first.");
+        return;
+      }
+
       const maxUnits = selectedTransferItem.quantity || 1;
       const isSingleUnit = selectedTransferItem.quantity === 1;
       const finalQtyToSend = isSingleUnit ? 1 : transferQty;
@@ -7751,7 +8362,12 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         }).filter(it => it.quantity > 0);
 
         setInventory(nextInventory);
-        localStorage.setItem('storage_inventory', JSON.stringify(nextInventory));
+        try {
+          localStorage.setItem('storage_inventory', JSON.stringify(nextInventory));
+        } catch {
+          // ignore quota error
+        }
+        void setHeavyItem('storage_inventory', nextInventory).catch(() => {});
         window.dispatchEvent(new Event('storage_inventory_updated'));
 
         const successMsg = `Successfully transferred ${finalQtyToSend}x "${selectedTransferItem.name}" to ${result.recipientName} (#${cleanRecipient})!`;
@@ -7779,7 +8395,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
     );
 
     return (
-      <div className={`flex flex-col h-full ${s.bg} font-sans`} id="storage_app_container">
+      <div className={`flex flex-col h-full ${s.bg} font-sans relative`} id="storage_app_container">
         {/* Navigation Bar */}
         <div className={`px-3.5 pb-3.5 pt-12 ${s.bgHeader} shrink-0 flex items-center justify-between text-none`}>
           <div className="flex items-center gap-2">
@@ -7995,9 +8611,13 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                       value={transferSelectedItemId}
                       onChange={(e) => {
                         const selectedId = e.target.value;
+                        const item = inventory.find(it => it.id === selectedId);
+                        if (item?.isCurrentDevice) {
+                          setTransferError("You cannot transfer a phone while it is In Use. Switch to another phone first.");
+                          return;
+                        }
                         setTransferSelectedItemId(selectedId);
                         setTransferError('');
-                        const item = inventory.find(it => it.id === selectedId);
                         if (item) {
                           setTransferQty(1);
                         }
@@ -8007,11 +8627,19 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                     >
                       <option value="">-- Select Product --</option>
                       {inventory.map(it => (
-                        <option key={it.id} value={it.id}>
-                          {it.name} (Owned: {it.quantity} units)
+                        <option key={it.id} value={it.id} disabled={Boolean(it.isCurrentDevice)}>
+                          {it.name}
+                          {it.isCurrentDevice
+                            ? ' (In Use — Switch phone to transfer)'
+                            : ` (Owned: ${it.quantity} units)`}
                         </option>
                       ))}
                     </select>
+                  )}
+                  {inventory.some((it) => it.isCurrentDevice) && (
+                    <p className="text-[7.5px] text-amber-400 font-mono m-0 pt-0.5">
+                      🔒 Phones marked In Use cannot be transferred until you switch to another device.
+                    </p>
                   )}
                 </div>
 
@@ -8110,6 +8738,64 @@ export const AppScreens: React.FC<AppScreensProps> = ({
             </>
           )}
 
+          {/* Incoming Shopit Shipments */}
+          {storageActiveTab === 'inventory' && shopitOrders.some((o) => !o.delivered) && (
+            <div className={`p-3 rounded-2xl border space-y-2 text-left ${s.bgCard}`} id="storage_incoming_shipments_box">
+              <div className="flex items-center justify-between">
+                <span className="text-[9px] uppercase font-black tracking-widest text-amber-400 flex items-center gap-1.5">
+                  <Clock className="w-3 h-3" /> Incoming Shipments
+                </span>
+                <span className="text-[8px] font-mono text-slate-400">
+                  {shopitOrders.filter((o) => !o.delivered).length} active
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                {shopitOrders
+                  .filter((o) => !o.delivered)
+                  .map((ord) => {
+                    const etaDate = new Date(ord.deliveredAt).toLocaleDateString([], {
+                      weekday: 'short',
+                      month: 'short',
+                      day: 'numeric',
+                    });
+                    const shippingToNg = ord.currency === 'USD' && !ord.arrivalEmailSent;
+                    const ngDate = ord.arrivesNigeriaAt
+                      ? new Date(ord.arrivesNigeriaAt).toLocaleDateString([], {
+                          month: 'short',
+                          day: 'numeric',
+                        })
+                      : '';
+                    return (
+                      <div
+                        key={ord.id}
+                        className="p-2 rounded-xl bg-black/30 border border-white/5 space-y-0.5 text-[8.5px]"
+                      >
+                        <div className="flex justify-between items-center font-bold">
+                          <span className="text-white truncate">{ord.orderNumber}</span>
+                          <span
+                            className={`text-[7.5px] px-1.5 py-0.5 rounded font-mono ${
+                              shippingToNg
+                                ? 'bg-sky-500/20 text-sky-300'
+                                : 'bg-amber-500/20 text-amber-300'
+                            }`}
+                          >
+                            {shippingToNg
+                              ? `Shipping to NG (${ngDate})`
+                              : `Out for Delivery (${etaDate})`}
+                          </span>
+                        </div>
+                        <p className="text-[8px] text-slate-400 truncate">
+                          {ord.items
+                            .map((x: any) => `${x.quantity ?? x.qty ?? 1}× ${x.name}`)
+                            .join(', ')}
+                        </p>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
+
           {/* Inventory Catalog list */}
           <div className="space-y-2">
             <p className="text-[9px] uppercase font-bold text-slate-400 text-left tracking-widest pl-0.5">Physical Goods Box</p>
@@ -8180,58 +8866,204 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                       </div>
                     )}
 
-                    {/* Remove Product Options and Actions */}
-                    <div className="flex justify-end pt-1.5 border-t border-white/5 mt-1">
-                      {confirmDeleteId === it.id ? (
-                        <div className="flex gap-1 items-center animate-fadeIn">
-                          <span className="text-[7px] text-amber-500 font-bold uppercase mr-1">Confirm deletion?</span>
+                    {/* Electronics Device Specs & Use / Switch / In Use Action */}
+                    {it.category === 'Electronics' && it.electronicsSubType === 'device' && (
+                      <div className="bg-slate-900/75 border border-white/10 rounded-xl p-2 mt-1 text-[8px] space-y-1.5">
+                        {it.deviceUsability === 'usable' ? (
+                          <>
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <span className="text-emerald-300 font-bold uppercase tracking-wider text-[7.5px] block">
+                                  {it.id === BASE_STORAGE_DEVICE_ID ? 'Base Device' : 'Usable Device'}
+                                </span>
+                                <span className="text-white font-semibold text-[9px] block truncate">
+                                  {it.deviceModelType || 'iPhone 17 Pro'} · {formatChassisColorLabel(it.deviceColor)} · {it.deviceStorage || '256GB'}
+                                </span>
+                              </div>
+                              {it.isCurrentDevice ? (
+                                <span
+                                  id={`storage_device_in_use_${it.id}`}
+                                  className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 text-[8px] font-bold shrink-0"
+                                >
+                                  In Use
+                                </span>
+                              ) : it.hasBeenActivated ? (
+                                <button
+                                  id={`storage_switch_device_${it.id}_btn`}
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConfirmSwitchDeviceItem(it);
+                                  }}
+                                  className="px-3 py-1 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-bold text-[8.5px] shadow-xs active:scale-95 transition cursor-pointer shrink-0"
+                                >
+                                  Switch
+                                </button>
+                              ) : (
+                                <button
+                                  id={`storage_use_device_${it.id}_btn`}
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConfirmSwitchDeviceItem(it);
+                                  }}
+                                  className="px-3 py-1 rounded-lg bg-[#007AFF] hover:bg-[#0066D6] text-white font-bold text-[8.5px] shadow-xs active:scale-95 transition cursor-pointer shrink-0"
+                                >
+                                  Use
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="flex items-center justify-between">
+                            <span className="text-zinc-300 font-semibold text-[8px]">
+                              Non-Usable Electronics · Standard Good
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Remove Product Options and Actions (disabled for In Use device) */}
+                    {!it.isCurrentDevice && (
+                      <div className="flex justify-end pt-1.5 border-t border-white/5 mt-1">
+                        {confirmDeleteId === it.id ? (
+                          <div className="flex gap-1 items-center animate-fadeIn">
+                            <span className="text-[7px] text-amber-500 font-bold uppercase mr-1">Confirm deletion?</span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const nextInv = inventory.filter(x => x.id !== it.id);
+                                setInventory(nextInv);
+                                try {
+                                  localStorage.setItem('storage_inventory', JSON.stringify(nextInv));
+                                } catch {
+                                  // ignore quota error
+                                }
+                                void setHeavyItem('storage_inventory', nextInv).catch(() => {});
+                                setConfirmDeleteId(null);
+                                onTriggerNotification("Storage Registry", `Removed item "${it.name}" from your virtual storage.`);
+                                addLog(`Storage: Removed item "${it.name}" successfully.`);
+                                window.dispatchEvent(new Event('storage_inventory_updated'));
+                              }}
+                              className="bg-red-600 hover:bg-red-500 text-white font-bold text-[7.5px] px-1.5 py-0.5 rounded uppercase cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmDeleteId(null);
+                              }}
+                              className="bg-zinc-700 hover:bg-zinc-650 text-zinc-200 text-[7.5px] px-1.5 py-0.5 rounded cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              const nextInv = inventory.filter(x => x.id !== it.id);
-                              setInventory(nextInv);
-                              localStorage.setItem('storage_inventory', JSON.stringify(nextInv));
-                              setConfirmDeleteId(null);
-                              onTriggerNotification("Storage Registry", `Removed item "${it.name}" from your virtual storage.`);
-                              addLog(`Storage: Removed item "${it.name}" successfully.`);
-                              window.dispatchEvent(new Event('storage_inventory_updated'));
+                              setConfirmDeleteId(it.id);
                             }}
-                            className="bg-red-600 hover:bg-red-500 text-white font-bold text-[7.5px] px-1.5 py-0.5 rounded uppercase cursor-pointer"
+                            className="flex items-center gap-1 py-0.5 px-2 rounded bg-red-650/10 hover:bg-red-500/15 text-rose-450 hover:text-red-400 border border-rose-500/10 transition cursor-pointer text-[7.5px] font-mono"
+                            title="Remove from Storage"
                           >
-                            Remove
+                            <Trash2 className="w-2.5 h-2.5" /> Remove Good
                           </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setConfirmDeleteId(null);
-                            }}
-                            className="bg-zinc-700 hover:bg-zinc-650 text-zinc-200 text-[7.5px] px-1.5 py-0.5 rounded cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setConfirmDeleteId(it.id);
-                          }}
-                          className="flex items-center gap-1 py-0.5 px-2 rounded bg-red-650/10 hover:bg-red-500/15 text-rose-450 hover:text-red-400 border border-rose-500/10 transition cursor-pointer text-[7.5px] font-mono"
-                          title="Remove from Storage"
-                        >
-                          <Trash2 className="w-2.5 h-2.5" /> Remove Good
-                        </button>
-                      )}
-                    </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               ))
             )}
           </div>
         </div>
+
+        {/* Confirm Switch / Activate Purchased Device Modal */}
+        {confirmSwitchDeviceItem && (
+          <div
+            id="storage_switch_device_modal"
+            className="absolute inset-0 z-50 bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-4"
+          >
+            <div className="w-full max-w-[270px] bg-slate-900 border border-white/15 rounded-3xl p-4 space-y-3 shadow-2xl text-left">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-2xl bg-[#007AFF]/20 text-sky-400 flex items-center justify-center shrink-0">
+                  <Smartphone className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="text-xs font-extrabold text-white">Switch iPhone Device?</h4>
+                  <p className="text-[9.5px] text-sky-300 font-semibold truncate">
+                    {confirmSwitchDeviceItem.deviceModelType || 'iPhone 17 Pro'} · {formatChassisColorLabel(confirmSwitchDeviceItem.deviceColor)} · {confirmSwitchDeviceItem.deviceStorage || '256GB'}
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-[10.5px] text-slate-300 leading-relaxed">
+                Do you want to switch from your current iPhone to{' '}
+                {confirmSwitchDeviceItem.hasBeenActivated ? 'your ' : 'this new '}
+                <strong className="text-white">
+                  {confirmSwitchDeviceItem.deviceModelType || 'iPhone 17 Pro'} ({formatChassisColorLabel(confirmSwitchDeviceItem.deviceColor)}, {confirmSwitchDeviceItem.deviceStorage || '256GB'})
+                </strong>
+                ?
+              </p>
+              <p className="text-[9px] text-slate-400 leading-snug bg-black/30 p-2 rounded-xl border border-white/5">
+                {confirmSwitchDeviceItem.hasBeenActivated
+                  ? 'Confirming switches to that device’s saved iCloud account, apps, and hardware build.'
+                  : 'Selecting Yes launches Activate iPhone where you can choose what apps/data to add, set up your iCloud & Email, and get a fresh new wallpaper.'}
+              </p>
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  id="storage_switch_device_no_btn"
+                  type="button"
+                  onClick={() => setConfirmSwitchDeviceItem(null)}
+                  className="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold cursor-pointer"
+                >
+                  No, Cancel
+                </button>
+                <button
+                  id="storage_switch_device_yes_btn"
+                  type="button"
+                  onClick={() => {
+                    const targetItem = confirmSwitchDeviceItem;
+                    setConfirmSwitchDeviceItem(null);
+                    if (targetItem.hasBeenActivated) {
+                      window.dispatchEvent(
+                        new CustomEvent('ios_trigger_switch_device', {
+                          detail: { storageItem: targetItem },
+                        })
+                      );
+                    } else {
+                      const nextModel = toDeviceModel(targetItem.deviceModelType);
+                      window.dispatchEvent(
+                        new CustomEvent('ios_trigger_activate_iphone', {
+                          detail: {
+                            device: {
+                              model: nextModel,
+                              color:
+                                targetItem.deviceColor ||
+                                (nextModel === 'iPhone17Air' ? 'skyblue' : 'orange'),
+                              storage: targetItem.deviceStorage || '256GB',
+                              sourceStorageItemId: targetItem.id,
+                            },
+                          },
+                        })
+                      );
+                    }
+                  }}
+                  className="py-2 rounded-xl bg-[#007AFF] hover:bg-[#0066D6] text-white text-[10px] font-bold cursor-pointer shadow-sm"
+                >
+                  Yes, Switch
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   };

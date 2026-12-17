@@ -1,12 +1,32 @@
 import { getHeavyItem, setHeavyItem } from './db';
+import {
+  IPHONE_17_AIR_COLORS,
+  IPHONE_17_PRO_COLORS,
+  type DeviceStorageCapacity,
+  type PhoneChassisColor,
+  type ShopitDeviceModelLabel,
+} from './hardware';
+import { getSimulatedTime } from './time';
+import { pushSystemNotification } from './notifications';
 
 export const SHOPIT_PRODUCTS_IDB_KEY = 'shopit_products_idb';
 export const SHOPIT_PENDING_TX_IDB_KEY = 'shopit_pending_transactions_idb';
 export const SHOPIT_PRODUCTS_UPDATED_EVENT = 'shopit_products_updated';
+export const SHOPIT_ORDERS_STORAGE_KEY = 'shopit_orders_v1';
+export const SHOPIT_ORDERS_UPDATED_EVENT = 'shopit_orders_updated';
 export const MAX_SHOPIT_PRODUCT_IMAGES = 10;
+
+export const SHOPIT_USD_RATE = 1500;
+export const SHOPIT_DELIVERY_FEE_NGN = 1750;
+export const SHOPIT_DELIVERY_FEE_USD = Number(
+  (SHOPIT_DELIVERY_FEE_NGN / SHOPIT_USD_RATE).toFixed(2)
+); // $1.17
 
 const DEFAULT_PRODUCT_IMAGE =
   'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400&q=80';
+
+export type ElectronicsSubType = 'standard' | 'device';
+export type DeviceUsability = 'usable' | 'non-usable';
 
 export interface ShopitProduct {
   id: string;
@@ -22,6 +42,12 @@ export interface ShopitProduct {
   rating: number;
   creatorUid?: string;
   createdAt?: number;
+  // Electronics -> Device configuration
+  electronicsSubType?: ElectronicsSubType;
+  deviceUsability?: DeviceUsability;
+  deviceModelType?: ShopitDeviceModelLabel;
+  deviceColor?: PhoneChassisColor;
+  deviceStorage?: DeviceStorageCapacity;
 }
 
 export interface ShopitPendingCheckoutTx {
@@ -36,6 +62,26 @@ export interface ShopitPendingCheckoutTx {
   receiptFileName?: string;
   items?: any[];
   createdAt: string;
+}
+
+export interface ShopitDeliveryOrder {
+  id: string;
+  orderNumber: string;
+  currency: 'NGN' | 'USD';
+  subtotal: number;
+  deliveryFee: number;
+  totalPaid: number;
+  paymentMethod: string;
+  purchasedAt: number;
+  shipToNigeriaDays: number | null;
+  arrivesNigeriaAt: number | null;
+  deliveryWorkingDays: number;
+  deliveredAt: number;
+  arrivalEmailSent: boolean;
+  delivered: boolean;
+  syncedToStorage?: boolean;
+  status: 'shipping_to_nigeria' | 'out_for_delivery' | 'delivered';
+  items: any[];
 }
 
 function normalizeProduct(raw: Partial<ShopitProduct> & { id?: string }): ShopitProduct {
@@ -54,11 +100,29 @@ function normalizeProduct(raw: Partial<ShopitProduct> & { id?: string }): Shopit
   const images = rawImages.length > 0 ? rawImages : [primaryImage];
   const usdPriceVal = raw.usdPrice !== undefined ? Number(raw.usdPrice) : 0;
 
+  const isDevice = raw.category === 'Electronics' && raw.electronicsSubType === 'device';
+  const deviceUsability = isDevice
+    ? raw.deviceUsability === 'usable'
+      ? 'usable'
+      : 'non-usable'
+    : undefined;
+  const isUsableDevice = isDevice && deviceUsability === 'usable';
+  const modelType: ShopitDeviceModelLabel =
+    raw.deviceModelType === 'iPhone 17 Air' ? 'iPhone 17 Air' : 'iPhone 17 Pro';
+  const allowedColors =
+    modelType === 'iPhone 17 Air' ? IPHONE_17_AIR_COLORS : IPHONE_17_PRO_COLORS;
+  const normalizedColor: PhoneChassisColor =
+    raw.deviceColor && allowedColors.includes(raw.deviceColor)
+      ? raw.deviceColor
+      : modelType === 'iPhone 17 Air'
+        ? 'skyblue'
+        : 'orange';
+
   return {
     id: raw.id || `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
     name: raw.name?.trim() || 'Unnamed Product',
     usdPrice: Number.isFinite(usdPriceVal) ? usdPriceVal : 0,
-    price: raw.price !== undefined ? Number(raw.price) : usdPriceVal * 1500,
+    price: raw.price !== undefined ? Number(raw.price) : usdPriceVal * SHOPIT_USD_RATE,
     category: raw.category || 'Collectibles',
     units: Number.isFinite(unitsVal) ? Math.max(0, unitsVal) : 0,
     stock: Number.isFinite(unitsVal) ? Math.max(0, unitsVal) : 0,
@@ -68,6 +132,22 @@ function normalizeProduct(raw: Partial<ShopitProduct> & { id?: string }): Shopit
     rating: raw.rating !== undefined && Number.isFinite(Number(raw.rating)) ? Number(raw.rating) : 4.8,
     creatorUid: raw.creatorUid || localStorage.getItem('shopit_user_uid') || 'local_device_user',
     createdAt: raw.createdAt || Date.now(),
+    ...(isDevice
+      ? {
+          electronicsSubType: 'device' as const,
+          deviceUsability,
+          ...(isUsableDevice
+            ? {
+                deviceModelType: modelType,
+                deviceColor: normalizedColor,
+                deviceStorage:
+                  raw.deviceStorage === '512GB' || raw.deviceStorage === '1TB'
+                    ? raw.deviceStorage
+                    : ('256GB' as const),
+              }
+            : {}),
+        }
+      : {}),
   };
 }
 
@@ -249,3 +329,514 @@ export function readProductImageFileAsDataUrl(file: File, maxDimension = 1200): 
     reader.readAsDataURL(file);
   });
 }
+
+// =========================================================================
+// SHOPIT DELIVERY ORDERS, WORKING-DAY CALCULATOR & USD SHIPPING TO NIGERIA
+// =========================================================================
+
+export function formatChassisColorLabel(color?: PhoneChassisColor | string): string {
+  if (color === 'skyblue') return 'Sky Blue';
+  if (color === 'silver') return 'Silver';
+  if (color === 'lightgold') return 'Light Gold';
+  if (color === 'cloudwhite') return 'Cloud White';
+  if (color === 'spaceblack') return 'Space Black';
+  return 'Orange';
+}
+
+export const BASE_STORAGE_DEVICE_ID = 'base_device_iphone17pro_orange';
+
+const BASE_IPHONE_17_PRO_ORANGE_SVG_DATA_URL =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f8934e"/><stop offset="100%" stop-color="#c84f18"/></linearGradient></defs><rect width="120" height="120" rx="26" fill="#18181b"/><rect x="34" y="14" width="52" height="92" rx="12" fill="url(#bg)" stroke="#ffb475" stroke-width="2"/><rect x="40" y="20" width="40" height="24" rx="7" fill="#d86120" stroke="#f38f4b" stroke-width="1"/><circle cx="48" cy="27" r="4.5" fill="#111"/><circle cx="48" cy="37" r="4.5" fill="#111"/><circle cx="58" cy="32" r="4.5" fill="#111"/></svg>`
+  );
+
+export function ensureBaseDeviceInStorage(
+  inventory: any[],
+  activeAccountId?: string | null
+): { list: any[]; changed: boolean } {
+  const safeInv = Array.isArray(inventory) ? inventory.filter((x) => x && typeof x === 'object') : [];
+  const hasBase = safeInv.some((it) => it.id === BASE_STORAGE_DEVICE_ID);
+  const anyCurrent = safeInv.some((it) => Boolean(it.isCurrentDevice));
+
+  if (hasBase) {
+    let changed = false;
+    const updated = safeInv.map((it) => {
+      if (it.id !== BASE_STORAGE_DEVICE_ID) return it;
+      const needsActivatedFlag = it.hasBeenActivated !== true;
+      const needsAccountId = !it.activatedAccountId && activeAccountId;
+      const needsCurrentFlag = !anyCurrent && !it.isCurrentDevice;
+      if (needsActivatedFlag || needsAccountId || needsCurrentFlag) {
+        changed = true;
+        return {
+          ...it,
+          hasBeenActivated: true,
+          ...(needsAccountId ? { activatedAccountId: activeAccountId } : {}),
+          ...(needsCurrentFlag ? { isCurrentDevice: true } : {}),
+        };
+      }
+      return it;
+    });
+    return { list: updated, changed };
+  }
+
+  const baseDevice = {
+    id: BASE_STORAGE_DEVICE_ID,
+    productId: BASE_STORAGE_DEVICE_ID,
+    name: 'iPhone 17 Pro (Orange)',
+    category: 'Electronics',
+    electronicsSubType: 'device',
+    deviceUsability: 'usable',
+    deviceModelType: 'iPhone 17 Pro',
+    deviceColor: 'orange',
+    deviceStorage: '256GB',
+    quantity: 1,
+    purchasePrice: 0,
+    paidPriceText: 'Base Device',
+    purchaseDate: 'Included',
+    acquiredTime: 'Base Device',
+    image: BASE_IPHONE_17_PRO_ORANGE_SVG_DATA_URL,
+    img: BASE_IPHONE_17_PRO_ORANGE_SVG_DATA_URL,
+    status: 'In Stock',
+    hasBeenActivated: true,
+    isCurrentDevice: !anyCurrent,
+    ...(activeAccountId ? { activatedAccountId: activeAccountId } : {}),
+  };
+
+  return { list: [baseDevice, ...safeInv], changed: true };
+}
+
+export function addWorkingDays(startMs: number, workingDaysCount: number): number {
+  const d = new Date(startMs);
+  let counted = 0;
+  // Advance calendar day by day, skipping Saturday (6) and Sunday (0).
+  // E.g. if start is Saturday: Sunday is skipped, Monday is working day 1,
+  // Tuesday is day 2, Wednesday is day 3, Thursday is day 4, Friday is day 5.
+  while (counted < workingDaysCount) {
+    d.setDate(d.getDate() + 1);
+    const dow = d.getDay();
+    if (dow !== 0 && dow !== 6) {
+      counted += 1;
+    }
+  }
+  return d.getTime();
+}
+
+export function readShopitOrders(): ShopitDeliveryOrder[] {
+  try {
+    const raw = localStorage.getItem(SHOPIT_ORDERS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((o) => o && typeof o === 'object') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeShopitOrders(orders: ShopitDeliveryOrder[]): void {
+  try {
+    localStorage.setItem(SHOPIT_ORDERS_STORAGE_KEY, JSON.stringify(orders));
+  } catch {
+    // ignore quota errors
+  }
+  void setHeavyItem(SHOPIT_ORDERS_STORAGE_KEY, orders).catch(() => {});
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(SHOPIT_ORDERS_UPDATED_EVENT));
+  }
+}
+
+export function getShopitDeliveryFee(market: 'local' | 'international' | 'NGN' | 'USD'): number {
+  return market === 'local' || market === 'NGN' ? SHOPIT_DELIVERY_FEE_NGN : SHOPIT_DELIVERY_FEE_USD;
+}
+
+export function buildStorageItemsFromCart(
+  rawItems: any[],
+  currency: 'NGN' | 'USD',
+  timestampMs: number,
+  sourceOrderId?: string
+): any[] {
+  const dt = new Date(timestampMs);
+  const acquiredStr = `${dt.toLocaleDateString()} ${dt.toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  })}`;
+
+  const results: any[] = [];
+  for (const it of rawItems) {
+    if (!it || typeof it !== 'object') continue;
+    const { images: _dropImages, img: _dropImg, ...compactIt } = it;
+    const usdVal = it.usdPrice !== undefined ? Number(it.usdPrice) : Number(it.price || 0);
+    const unitPrice = currency === 'NGN' ? usdVal * SHOPIT_USD_RATE : usdVal;
+    const paidPriceText =
+      currency === 'NGN'
+        ? `₦${unitPrice.toLocaleString()}`
+        : `$${unitPrice.toLocaleString()}`;
+    const qty = Math.max(1, Number(it.quantity ?? it.qty ?? 1) || 1);
+    const primaryImg =
+      (Array.isArray(it.images) && it.images[0]) || it.image || it.img || DEFAULT_PRODUCT_IMAGE;
+    const isUsableDevice =
+      it.category === 'Electronics' &&
+      it.electronicsSubType === 'device' &&
+      it.deviceUsability === 'usable';
+
+    if (isUsableDevice) {
+      for (let u = 0; u < qty; u += 1) {
+        results.push({
+          ...compactIt,
+          id: `inv_${timestampMs}_${u}_${Math.random().toString(36).substring(2, 7)}`,
+          productId: it.productId || it.id,
+          ...(sourceOrderId ? { sourceOrderId } : {}),
+          image: primaryImg,
+          purchaseDate: acquiredStr,
+          acquiredTime: acquiredStr,
+          paidPriceText,
+          purchasePrice: unitPrice,
+          purchaseCurrency: currency,
+          quantity: 1,
+          hasBeenActivated: false,
+          isCurrentDevice: false,
+          status: 'In Stock',
+        });
+      }
+    } else {
+      results.push({
+        ...compactIt,
+        id: `inv_${timestampMs}_${Math.random().toString(36).substring(2, 7)}`,
+        productId: it.productId || it.id,
+        ...(sourceOrderId ? { sourceOrderId } : {}),
+        image: primaryImg,
+        purchaseDate: acquiredStr,
+        acquiredTime: acquiredStr,
+        paidPriceText,
+        purchasePrice: unitPrice,
+        purchaseCurrency: currency,
+        quantity: qty,
+        status: 'In Stock',
+      });
+    }
+  }
+  return results;
+}
+
+export function createShopitDeliveryOrderFromPurchase(params: {
+  items: any[];
+  currency: 'NGN' | 'USD';
+  subtotal: number;
+  deliveryFee?: number;
+  totalPaid?: number;
+  paymentMethod: string;
+  orderNumber?: string;
+  nowSim?: number;
+}): ShopitDeliveryOrder {
+  const nowSim = params.nowSim ?? getSimulatedTime();
+  const isUSD = params.currency === 'USD';
+  const deliveryFee =
+    params.deliveryFee ?? (isUSD ? SHOPIT_DELIVERY_FEE_USD : SHOPIT_DELIVERY_FEE_NGN);
+  const totalPaid =
+    params.totalPaid ??
+    (isUSD
+      ? Number((params.subtotal + deliveryFee).toFixed(2))
+      : Math.round(params.subtotal + deliveryFee));
+
+  // USD products take 2-3 days to ship to Nigeria before local 3-5 working days countdown starts.
+  // Naira products start counting 3-5 working days immediately (skipping weekends).
+  const shipToNigeriaDays = isUSD ? (Math.random() < 0.5 ? 2 : 3) : null;
+  const arrivesNigeriaAt =
+    isUSD && shipToNigeriaDays !== null
+      ? nowSim + shipToNigeriaDays * 86_400_000
+      : null;
+  const deliveryWorkingDays = 3 + Math.floor(Math.random() * 3); // 3, 4, or 5 working days
+  const countdownBaseMs = arrivesNigeriaAt !== null ? arrivesNigeriaAt : nowSim;
+  const deliveredAt = addWorkingDays(countdownBaseMs, deliveryWorkingDays);
+
+  const normalizedItems = params.items.map((it: any) => {
+    const { images: _dropImages, img: _dropImg, ...compactIt } = it || {};
+    return {
+      ...compactIt,
+      quantity: Math.max(1, Number(it?.quantity ?? it?.qty ?? 1) || 1),
+      image:
+        (Array.isArray(it?.images) && it.images[0]) ||
+        it?.image ||
+        it?.img ||
+        DEFAULT_PRODUCT_IMAGE,
+    };
+  });
+
+  const order: ShopitDeliveryOrder = {
+    id: `shopit_ord_${nowSim}_${Math.random().toString(36).substring(2, 7)}`,
+    orderNumber:
+      params.orderNumber || `SHOP-ORD-${Math.floor(100000 + Math.random() * 900000)}`,
+    currency: params.currency,
+    subtotal: params.subtotal,
+    deliveryFee,
+    totalPaid,
+    paymentMethod: params.paymentMethod,
+    purchasedAt: nowSim,
+    shipToNigeriaDays,
+    arrivesNigeriaAt,
+    deliveryWorkingDays,
+    deliveredAt,
+    arrivalEmailSent: !isUSD,
+    delivered: false,
+    syncedToStorage: false,
+    status: isUSD ? 'shipping_to_nigeria' : 'out_for_delivery',
+    items: normalizedItems,
+  };
+
+  const existing = readShopitOrders();
+  writeShopitOrders([order, ...existing].slice(0, 80));
+  return order;
+}
+
+export function formatShopitOrderLineSummary(items: any[]): string {
+  return items
+    .map((it: any) => {
+      const qty = Math.max(1, Number(it.quantity ?? it.qty ?? 1) || 1);
+      const spec =
+        it.category === 'Electronics' &&
+        it.electronicsSubType === 'device' &&
+        it.deviceUsability === 'usable'
+          ? ` (${it.deviceModelType || 'iPhone 17 Pro'} • ${formatChassisColorLabel(
+              it.deviceColor
+            )} • ${it.deviceStorage || '256GB'})`
+          : '';
+      return `- ${it.name}${spec} × ${qty}`;
+    })
+    .join('\n');
+}
+
+export function syncDeliveredShopitOrdersToStorage(
+  inventory: any[],
+  ordersOverride?: ShopitDeliveryOrder[]
+): { list: any[]; changed: boolean } {
+  const safeInv = Array.isArray(inventory) ? inventory.filter((x) => x && typeof x === 'object') : [];
+  const orders = ordersOverride ?? readShopitOrders();
+  if (orders.length === 0) {
+    return { list: safeInv, changed: false };
+  }
+
+  let ordersChanged = false;
+  const recoveredItems: any[] = [];
+
+  const nextOrders = orders.map((ord) => {
+    if (!ord || !ord.delivered || ord.syncedToStorage === true) {
+      return ord;
+    }
+
+    ordersChanged = true;
+    const alreadyPresent = safeInv.some(
+      (invItem) =>
+        invItem.sourceOrderId === ord.id ||
+        (!invItem.sourceOrderId &&
+          ord.items.some(
+            (ordIt: any) =>
+              (ordIt?.productId || ordIt?.id) &&
+              (invItem.productId === (ordIt.productId || ordIt.id) || invItem.id === ordIt.id)
+          ))
+    );
+
+    if (!alreadyPresent && Array.isArray(ord.items) && ord.items.length > 0) {
+      const batch = buildStorageItemsFromCart(
+        ord.items,
+        ord.currency,
+        ord.deliveredAt || Date.now(),
+        ord.id
+      );
+      recoveredItems.push(...batch);
+    }
+
+    return {
+      ...ord,
+      syncedToStorage: true,
+    };
+  });
+
+  if (ordersChanged) {
+    writeShopitOrders(nextOrders);
+  }
+
+  if (recoveredItems.length === 0) {
+    return { list: safeInv, changed: false };
+  }
+
+  return {
+    list: [...recoveredItems, ...safeInv],
+    changed: true,
+  };
+}
+
+export function processShopitDeliveriesTick(nowSim = getSimulatedTime()): void {
+  const orders = readShopitOrders();
+  if (orders.length === 0) return;
+
+  let changed = false;
+  const arrivedOrders: ShopitDeliveryOrder[] = [];
+  const deliveredOrders: ShopitDeliveryOrder[] = [];
+
+  const nextOrders = orders.map((ord) => {
+    if (!ord) return ord;
+
+    let updated = { ...ord };
+
+    // 1. USD shipment arrived in Nigeria after 2-3 days -> notify user & start local working-day delivery countdown
+    if (
+      !updated.delivered &&
+      updated.currency === 'USD' &&
+      updated.arrivesNigeriaAt !== null &&
+      !updated.arrivalEmailSent &&
+      nowSim >= updated.arrivesNigeriaAt
+    ) {
+      changed = true;
+      updated.arrivalEmailSent = true;
+      if (nowSim < updated.deliveredAt) {
+        updated.status = 'out_for_delivery';
+      }
+      arrivedOrders.push(updated);
+    }
+
+    // 2. Final local delivery completed (3-5 working days) -> release to Storage & notify user
+    if (nowSim >= updated.deliveredAt && !updated.delivered) {
+      changed = true;
+      updated.delivered = true;
+      updated.syncedToStorage = true;
+      updated.status = 'delivered';
+      deliveredOrders.push(updated);
+    }
+
+    return updated;
+  });
+
+  if (!changed) {
+    // Also reconcile any legacy delivered orders whose items were dropped before syncedToStorage existed
+    let currentInv: any[] = [];
+    try {
+      const saved = localStorage.getItem('storage_inventory');
+      currentInv = saved ? JSON.parse(saved) : [];
+      if (!Array.isArray(currentInv)) currentInv = [];
+    } catch {
+      currentInv = [];
+    }
+    const { list: reconciledInv, changed: invReconciled } =
+      syncDeliveredShopitOrdersToStorage(currentInv, orders);
+    if (invReconciled) {
+      const { list: nextInv } = ensureBaseDeviceInStorage(
+        reconciledInv,
+        localStorage.getItem('ios_icloud_active_id_v1')
+      );
+      try {
+        localStorage.setItem('storage_inventory', JSON.stringify(nextInv));
+      } catch {
+        // ignore quota error
+      }
+      void setHeavyItem('storage_inventory', nextInv).catch(() => {});
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('storage_inventory_updated'));
+      }
+    }
+    return;
+  }
+
+  writeShopitOrders(nextOrders);
+
+  const userEmail = localStorage.getItem('mail_user_email') || 'princeetim37@gmail.com';
+  const userName = localStorage.getItem('mail_user_name') || 'Edward Azubuike';
+
+  for (const ord of arrivedOrders) {
+    const etaDate = new Date(ord.deliveredAt).toLocaleDateString([], {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
+    const itemLines = formatShopitOrderLineSummary(ord.items);
+
+    pushSystemNotification({
+      appName: 'Shopit',
+      title: 'Shipment Arrived in Nigeria',
+      messagePreview: `Order ${ord.orderNumber} arrived in Nigeria! Local delivery begins (${ord.deliveryWorkingDays} working days).`,
+      createdAt: nowSim,
+    });
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('send_virtual_mail', {
+          detail: {
+            sender: 'Shopit Logistics',
+            senderEmail: 'shipping@shopit.com',
+            senderPhoto: '✈️',
+            toName: userName,
+            toEmail: userEmail,
+            subject: `Your Shopit Order Has Arrived in Nigeria (${ord.orderNumber})`,
+            preview: `Shipped to Nigeria in ${ord.shipToNigeriaDays} days. Local delivery (${ord.deliveryWorkingDays} working days) starts now.`,
+            body: `Hi ${userName},\n\nGreat news! Your international Shopit order (${ord.orderNumber}) has officially arrived in Nigeria after ${ord.shipToNigeriaDays} days of international transit.\n\nLocal delivery countdown has now started and will arrive within ${ord.deliveryWorkingDays} working days (estimated delivery: ${etaDate}, excluding weekends).\n\nItems in shipment:\n${itemLines}\n\nYou will receive another email as soon as your package is delivered to your Storage App.\n\nShopit Global Logistics`,
+          },
+        })
+      );
+    }
+  }
+
+  if (deliveredOrders.length > 0) {
+    let currentInv: any[] = [];
+    try {
+      const saved = localStorage.getItem('storage_inventory');
+      currentInv = saved ? JSON.parse(saved) : [];
+      if (!Array.isArray(currentInv)) currentInv = [];
+    } catch {
+      currentInv = [];
+    }
+
+    const newlyStoredItems: any[] = [];
+    for (const ord of deliveredOrders) {
+      const batch = buildStorageItemsFromCart(ord.items, ord.currency, ord.deliveredAt, ord.id);
+      newlyStoredItems.push(...batch);
+
+      const itemLines = formatShopitOrderLineSummary(ord.items);
+      pushSystemNotification({
+        appName: 'Shopit',
+        title: 'Order Delivered to Storage',
+        messagePreview: `Order ${ord.orderNumber} has been delivered! Check your Storage App.`,
+        createdAt: nowSim,
+      });
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('send_virtual_mail', {
+            detail: {
+              sender: 'Shopit Delivery',
+              senderEmail: 'orders@shopit.com',
+              senderPhoto: '📦',
+              toName: userName,
+              toEmail: userEmail,
+              subject: `Your Shopit Order Has Been Delivered (${ord.orderNumber})`,
+              preview: `${ord.items.length} item(s) delivered to your Storage App.`,
+              body: `Hi ${userName},\n\nYour Shopit order (${ord.orderNumber}) has been delivered!\n\nDelivered Items:\n${itemLines}\n\nDelivery Fee Paid: ${
+                ord.currency === 'NGN'
+                  ? `₦${ord.deliveryFee.toLocaleString()}`
+                  : `$${ord.deliveryFee.toFixed(2)}`
+              }\nTotal Paid: ${
+                ord.currency === 'NGN'
+                  ? `₦${ord.totalPaid.toLocaleString()}`
+                  : `$${ord.totalPaid.toLocaleString()}`
+              }\n\nAll delivered items are now stored safely in your Storage App.\n\nThank you for shopping with Shopit!`,
+            },
+          })
+        );
+      }
+    }
+
+    const merged = [...newlyStoredItems, ...currentInv];
+    const { list: nextInv } = ensureBaseDeviceInStorage(
+      merged,
+      localStorage.getItem('ios_icloud_active_id_v1')
+    );
+    try {
+      localStorage.setItem('storage_inventory', JSON.stringify(nextInv));
+    } catch {
+      // ignore quota error
+    }
+    void setHeavyItem('storage_inventory', nextInv).catch(() => {});
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('storage_inventory_updated'));
+    }
+  }
+}
+

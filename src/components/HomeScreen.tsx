@@ -1,12 +1,13 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Video, Calendar, Sun, Camera, Mail, FileText, CheckSquare, Clock, Tv2, Rocket, Play, Compass, Heart, Wallet, Settings, Phone, MessageSquare, Music, Star, X, ShieldCheck, Award, Car, Warehouse
 } from 'lucide-react';
-import { AppConfig, AppStoreItem } from '../types';
-import { WidgetWeather } from './WidgetWeather';
+import { AppConfig, AppStoreItem, CalendarEvent } from '../types';
+import { WidgetClock } from './WidgetClock';
 import { WidgetCalendar } from './WidgetCalendar';
 import { isDarkWallpaper } from '../lib/wallpaper';
+import { getSimulatedTime, SIMULATED_TIME_OFFSET_EVENT } from '../lib/time';
 
 interface HomeScreenProps {
   onAppClick: (id: string) => void;
@@ -15,6 +16,7 @@ interface HomeScreenProps {
   setHomePages: React.Dispatch<React.SetStateAction<(string | null)[][]>>;
   dockApps: AppConfig[];
   wallpaper?: string;
+  events?: CalendarEvent[];
 }
 
 const ALL_APPS_DATA: Record<string, { name: string; iconType: string; iconColor?: string }> = {
@@ -58,11 +60,39 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
   homePages,
   setHomePages,
   dockApps,
-  wallpaper = ''
+  wallpaper = '',
+  events = []
 }) => {
   const darkLabels = isDarkWallpaper(wallpaper);
   const [currentPage, setCurrentPageState] = useState(0);
   const directionRef = useRef(0);
+  const [calendarIconDate, setCalendarIconDate] = useState(() => {
+    const d = new Date(getSimulatedTime());
+    return {
+      shortWeekday: d.toLocaleDateString('en-US', { weekday: 'short' }),
+      dayNumber: d.getDate(),
+    };
+  });
+
+  useEffect(() => {
+    const sync = () => {
+      const d = new Date(getSimulatedTime());
+      const shortWeekday = d.toLocaleDateString('en-US', { weekday: 'short' });
+      const dayNumber = d.getDate();
+      setCalendarIconDate((prev) =>
+        prev.shortWeekday === shortWeekday && prev.dayNumber === dayNumber
+          ? prev
+          : { shortWeekday, dayNumber }
+      );
+    };
+    sync();
+    const timer = setInterval(sync, 5000);
+    window.addEventListener(SIMULATED_TIME_OFFSET_EVENT, sync);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener(SIMULATED_TIME_OFFSET_EVENT, sync);
+    };
+  }, []);
 
   const setCurrentPage = (newPage: number | ((prev: number) => number)) => {
     setCurrentPageState(prev => {
@@ -247,8 +277,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
       case 'calendar':
         return (
           <div className="w-13 h-13 rounded-2xl bg-white border border-zinc-100 flex flex-col items-center justify-start overflow-hidden shadow-md select-none pointer-events-none">
-            <div className="bg-red-500 text-white text-[8px] font-black w-full text-center py-0.5 uppercase tracking-wider">Mon</div>
-            <span className="text-xl font-extrabold text-zinc-900 mt-0.5">6</span>
+            <div className="bg-red-500 text-white text-[8px] font-black w-full text-center py-0.5 uppercase tracking-wider">{calendarIconDate.shortWeekday}</div>
+            <span className="text-xl font-extrabold text-zinc-900 mt-0.5 tabular-nums">{calendarIconDate.dayNumber}</span>
           </div>
         );
       case 'photos':
@@ -595,8 +625,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
       {/* Top Rows: Widgets area (Only visible on first page to match classic layout) */}
       {currentPage === 0 && (
         <div className="px-4.5 pt-4.5 grid grid-cols-2 gap-4 shrink-0 transition-all duration-300 animate-fadeIn" id="homescreen_widgets">
-          <WidgetWeather />
-          <WidgetCalendar />
+          <WidgetClock onClick={() => handleIconClick('clock')} />
+          <WidgetCalendar events={events} onClick={() => handleIconClick('calendar')} />
         </div>
       )}
 

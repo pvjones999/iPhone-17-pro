@@ -85,6 +85,33 @@
   transform: translateZ(0);
 }
 
+/* Native hardware-accelerated scrolling inside all simulated iOS apps */
+#active_app_viewport,
+#active_app_window,
+.app-window,
+.app-window > * {
+  min-height: 0;
+}
+
+#iphone17_screen [class*="overflow-y-auto"],
+#iphone17_screen [class*="overflow-auto"] {
+  min-height: 0;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+#iphone17_screen [class*="overflow-x-auto"] {
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+}
+
+#iphone17_screen [class*="overflow-x-auto"][class*="overflow-y-auto"],
+#iphone17_screen [class*="overflow-auto"] {
+  touch-action: pan-x pan-y;
+}
+
 /* Scrollbar styling for a native look in lists */
 ::-webkit-scrollbar {
   width: 4px;
