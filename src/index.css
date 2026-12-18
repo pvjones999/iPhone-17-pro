@@ -96,13 +96,13 @@
 #iphone17_screen [class*="overflow-y-auto"],
 #iphone17_screen [class*="overflow-auto"] {
   min-height: 0;
-  overscroll-behavior-y: contain;
+  overscroll-behavior-y: auto;
   -webkit-overflow-scrolling: touch;
-  touch-action: pan-y;
+  touch-action: pan-x pan-y;
 }
 
 #iphone17_screen [class*="overflow-x-auto"] {
-  overscroll-behavior-x: contain;
+  overscroll-behavior-x: auto;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-x pan-y;
 }

@@ -1383,7 +1383,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
   };
 
   return (
-    <div id="physical_phone_bezel_wrapper" className="relative flex flex-col items-center justify-center pt-6 pb-24 px-4 bg-transparent select-none">
+    <div id="physical_phone_bezel_wrapper" className="relative flex flex-col items-center justify-center pt-6 pb-24 px-5 bg-transparent select-none">
       {/* 3D Perspective Stage allowing smooth 180-degree hardware flip to inspect Back of iPhone */}
       <div
         className={`relative shrink-0 transition-all duration-300 ${

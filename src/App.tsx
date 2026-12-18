@@ -684,11 +684,26 @@ export default function App() {
     };
   }, []);
 
+  const horizontalScrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = horizontalScrollRef.current;
+    if (!el) return;
+    const centerHorizontally = () => {
+      if (el.scrollWidth > el.clientWidth) {
+        el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
+      }
+    };
+    centerHorizontally();
+    const rafId = requestAnimationFrame(centerHorizontally);
+    return () => cancelAnimationFrame(rafId);
+  }, []);
+
   // Extract installed extras that should render on home grid
   const installedExtraApps = storeItems.filter(item => item.isInstalled);
 
   return (
-    <div id="simulator_desktop_backdrop" className="min-h-screen w-full bg-slate-950 text-slate-100 flex flex-col justify-between font-sans relative overflow-x-auto overflow-y-auto">
+    <div id="simulator_desktop_backdrop" className="min-h-screen w-full bg-slate-950 text-slate-100 flex flex-col justify-between font-sans relative overflow-x-hidden overflow-y-auto">
       
       {/* Decorative ambient blurred backgrounds */}
       <div className="fixed inset-0 overflow-hidden pointer-events-none">
@@ -696,11 +711,11 @@ export default function App() {
         <div className="absolute bottom-[-10%] right-[-1%] w-[500px] h-[500px] bg-indigo-500/10 rounded-full blur-[140px]"></div>
       </div>
 
-      {/* Scrollable device layout supporting horizontal pan for side hardware buttons on small viewports */}
-      <div className="w-full flex-grow flex items-center px-4 sm:px-8 py-6 relative z-10 overflow-x-auto">
-        
-        {/* Center Screen: The physical iPhone Bezel & simulation screen */}
-        <div className="mx-auto flex justify-center shrink-0 py-2 px-4" id="iphone_frame_container">
+      {/* Snug device layout with equal small horizontal padding so left & right side buttons are both reachable */}
+      <div ref={horizontalScrollRef} className="w-full flex-grow flex items-center py-6 relative z-10 overflow-x-auto">
+        <div className="w-max min-w-full shrink-0 flex items-center justify-center">
+          {/* Center Screen: The physical iPhone Bezel & simulation screen */}
+          <div className="flex justify-center shrink-0 py-2 px-2" id="iphone_frame_container">
           <DeviceFrame 
             activeApp={activeApp} 
             onHomeClick={handleHomeClick} 
@@ -997,8 +1012,8 @@ export default function App() {
               />
             )}
           </DeviceFrame>
+          </div>
         </div>
-
       </div>
 
       {/* Humble footer */}
