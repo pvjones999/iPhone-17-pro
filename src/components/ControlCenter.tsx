@@ -23,6 +23,8 @@ import {
   Share2,
   Settings,
   BatteryCharging,
+  Bell,
+  BellOff,
 } from 'lucide-react';
 import { Song } from '../types';
 import { INITIAL_SONGS } from '../data';
@@ -182,6 +184,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = React.memo(({
 
   const [flashlight, setFlashlight] = useState(() => localStorage.getItem('cc_flashlight') === 'true');
   const [focusMode, setFocusMode] = useState(() => localStorage.getItem('cc_focus') === 'true');
+  const [isMuted, setIsMuted] = useState(() => localStorage.getItem('ios_is_muted') === 'true');
 
   const swipeStartYRef = useRef<number | null>(null);
 
@@ -256,6 +259,26 @@ export const ControlCenter: React.FC<ControlCenterProps> = React.memo(({
       localStorage.setItem('cc_focus', next);
     }
   }, [focusMode]);
+
+  useEffect(() => {
+    const syncMuted = () => {
+      setIsMuted(localStorage.getItem('ios_is_muted') === 'true');
+    };
+    syncMuted();
+    window.addEventListener('ios_mute_updated', syncMuted);
+    window.addEventListener('storage', syncMuted);
+    return () => {
+      window.removeEventListener('ios_mute_updated', syncMuted);
+      window.removeEventListener('storage', syncMuted);
+    };
+  }, []);
+
+  const handleToggleMute = () => {
+    const nextMuted = !isMuted;
+    setIsMuted(nextMuted);
+    localStorage.setItem('ios_is_muted', String(nextMuted));
+    window.dispatchEvent(new CustomEvent('ios_mute_updated', { detail: { isMuted: nextMuted } }));
+  };
 
   const playlist = songs || INITIAL_SONGS;
 
@@ -714,19 +737,19 @@ export const ControlCenter: React.FC<ControlCenterProps> = React.memo(({
             <span className="text-[10px] font-medium whitespace-nowrap">Settings</span>
           </button>
 
-          {/* Low Power Mode Full-Width iOS Module */}
+          {/* Low Power Mode & Mute / Silent Row */}
           <button
             id="cc_toggle_low_power"
             type="button"
             onClick={() => setLowPowerMode(!battery.lowPowerMode)}
             aria-pressed={battery.lowPowerMode}
-            className={`col-span-4 h-[54px] rounded-[22px] border backdrop-blur-xl px-4 flex items-center justify-between cursor-pointer transition-all active:scale-[0.98] ${
+            className={`col-span-3 h-[56px] rounded-[22px] border backdrop-blur-xl px-3.5 flex items-center justify-between cursor-pointer transition-all active:scale-[0.98] ${
               battery.lowPowerMode
                 ? 'bg-white text-zinc-900 border-white shadow-[0_6px_20px_rgba(255,214,10,0.3)]'
                 : 'bg-white/12 border-white/15 text-white hover:bg-white/20'
             }`}
           >
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
               <div
                 className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors ${
                   battery.lowPowerMode
@@ -739,29 +762,49 @@ export const ControlCenter: React.FC<ControlCenterProps> = React.memo(({
                 <BatteryCharging className="w-4 h-4" />
               </div>
               <div className="text-left min-w-0">
-                <p className="text-[12px] font-semibold leading-tight truncate">Low Power Mode</p>
+                <p className="text-[11.5px] font-semibold leading-tight truncate">Low Power Mode</p>
                 <p
-                  className={`text-[10px] leading-tight mt-0.5 truncate ${
+                  className={`text-[9.5px] leading-tight mt-0.5 truncate ${
                     battery.lowPowerMode ? 'text-amber-600 font-medium' : 'text-white/60'
                   }`}
                 >
                   {battery.lowPowerMode
-                    ? `On · 50% Brightness · ${battery.batteryLevel}%`
+                    ? `On · ${battery.batteryLevel}%`
                     : `Off · ${battery.batteryLevel}%${battery.isCharging ? ' · Charging' : ''}`}
                 </p>
               </div>
             </div>
             <div
-              className={`w-10 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+              className={`w-9 h-5.5 rounded-full p-0.5 transition-colors shrink-0 ${
                 battery.lowPowerMode ? 'bg-[#FFD60A]' : 'bg-white/20'
               }`}
             >
               <div
-                className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                  battery.lowPowerMode ? 'translate-x-4' : 'translate-x-0'
+                className={`w-4.5 h-4.5 rounded-full bg-white shadow transition-transform ${
+                  battery.lowPowerMode ? 'translate-x-3.5' : 'translate-x-0'
                 }`}
               />
             </div>
+          </button>
+
+          {/* Silent / Mute Toggle Tile */}
+          <button
+            id="cc_toggle_mute"
+            type="button"
+            onClick={handleToggleMute}
+            aria-pressed={isMuted}
+            aria-label={isMuted ? 'Silent Mode On' : 'Ring Mode Active'}
+            title={isMuted ? 'Tap to turn Ring on' : 'Tap to Mute'}
+            className={`col-span-1 h-[56px] rounded-[22px] border backdrop-blur-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-all active:scale-95 ${
+              isMuted
+                ? 'bg-white text-[#FF3B30] border-white shadow-[0_6px_18px_rgba(255,59,48,0.3)]'
+                : 'bg-white/12 border-white/15 text-white/90 hover:bg-white/20'
+            }`}
+          >
+            {isMuted ? <BellOff className="w-4.5 h-4.5" /> : <Bell className="w-4.5 h-4.5" />}
+            <span className="text-[10px] font-medium whitespace-nowrap">
+              {isMuted ? 'Silent' : 'Ring'}
+            </span>
           </button>
         </div>
       </div>

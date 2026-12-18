@@ -10,6 +10,7 @@ import {
 import { RESETTABLE_APP_GROUPS } from '../lib/icloudSystem';
 import { DEFAULT_WALLPAPER, getWallpaperStyle } from '../lib/wallpaper';
 import { getHeavyItem } from '../lib/db';
+import { readAndroidPhoneName, readDeviceModel } from '../lib/hardware';
 
 interface SettingsResetViewProps {
   onBack: () => void;
@@ -47,6 +48,8 @@ export const SettingsResetView: React.FC<SettingsResetViewProps> = ({
     );
   };
 
+  const isAndroid = readDeviceModel() === 'android';
+  const deviceLabel = isAndroid ? readAndroidPhoneName() : 'iPhone';
   const keepWallpaper = keptAppIds.includes('wallpaper');
   const keptAppsCount = keptAppIds.filter((id) => id !== 'wallpaper').length;
   const resetAppsCount = APP_ONLY_GROUPS.length - keptAppsCount;
@@ -63,7 +66,7 @@ export const SettingsResetView: React.FC<SettingsResetViewProps> = ({
           <ChevronLeft className="w-4 h-4" />
           <span>Settings</span>
         </button>
-        <h2 className="text-sm font-bold tracking-tight text-zinc-900">Reset iPhone</h2>
+        <h2 className="text-sm font-bold tracking-tight text-zinc-900">Reset {deviceLabel}</h2>
         <div className="w-14" />
       </div>
 
@@ -79,7 +82,8 @@ export const SettingsResetView: React.FC<SettingsResetViewProps> = ({
                 Choose What to Keep Before Reset
               </h3>
               <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">
-                Keep your active wallpaper or select any apps to preserve. Everything else resets, then your iPhone starts fresh iCloud &amp; Email setup.
+                Keep your active wallpaper or select any apps to preserve. Everything else resets, then your {deviceLabel} starts fresh{' '}
+                {isAndroid ? 'Google Account (@gmail.com)' : 'iCloud & Email'} setup.
               </p>
             </div>
           </div>
@@ -134,7 +138,7 @@ export const SettingsResetView: React.FC<SettingsResetViewProps> = ({
               <p className="text-[10.5px] text-zinc-500 mt-0.5 leading-snug">
                 {keepWallpaper
                   ? 'Your current Home & Lock Screen wallpaper will stay after reset.'
-                  : 'Wallpaper will reset back to the default iPhone backdrop.'}
+                  : 'Wallpaper will reset back to the default system backdrop.'}
               </p>
             </div>
           </div>
@@ -206,7 +210,7 @@ export const SettingsResetView: React.FC<SettingsResetViewProps> = ({
         <div className="flex items-start gap-2 px-1 text-[10px] text-zinc-500">
           <ShieldCheck className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
           <p className="leading-snug">
-            Your current iCloud account is automatically backed up before resetting so you can switch back anytime or load its Shopit &amp; Polanco Motors items from App Store Updates.
+            Your current {isAndroid ? 'Google' : 'iCloud'} account is automatically backed up before resetting so you can switch back anytime or load its Shopit &amp; Polanco Motors items from {isAndroid ? 'Play Store' : 'App Store'} Updates.
           </p>
         </div>
       </div>
@@ -218,7 +222,7 @@ export const SettingsResetView: React.FC<SettingsResetViewProps> = ({
           onClick={() => setConfirmOpen(true)}
           className="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-[13px] font-bold active:scale-[0.99] transition cursor-pointer shadow-sm"
         >
-          Reset iPhone ({resetAppsCount} {resetAppsCount === 1 ? 'App' : 'Apps'} Reset)
+          Reset {deviceLabel} ({resetAppsCount} {resetAppsCount === 1 ? 'App' : 'Apps'} Reset)
         </button>
       </div>
 
@@ -231,7 +235,7 @@ export const SettingsResetView: React.FC<SettingsResetViewProps> = ({
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
-                <h4 className="text-[14px] font-bold text-zinc-900">Confirm iPhone Reset</h4>
+                <h4 className="text-[14px] font-bold text-zinc-900">Confirm {deviceLabel} Reset</h4>
                 <p className="text-[11px] text-zinc-500">
                   {keepWallpaper && keptAppsCount > 0
                     ? `Keeping Active Wallpaper + ${keptAppsCount} apps and resetting ${resetAppsCount} apps.`
@@ -253,7 +257,7 @@ export const SettingsResetView: React.FC<SettingsResetViewProps> = ({
                 }}
                 className="w-full py-2.5 rounded-xl bg-rose-600 text-white text-[12px] font-bold active:scale-[0.99] transition cursor-pointer"
               >
-                Erase &amp; Reset iPhone
+                Erase &amp; Reset {deviceLabel}
               </button>
               <button
                 type="button"

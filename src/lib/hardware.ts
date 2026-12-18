@@ -8,14 +8,58 @@ export type DeviceModel =
   | 'iPhone16Plus'
   | 'iPhone16Pro'
   | 'iPhone17Pro'
-  | 'iPhone17Air';
+  | 'iPhone17Air'
+  | 'android';
 
 export type ShopitDeviceModelLabel =
   | 'iPhone 16 Pro'
   | 'iPhone 16 Plus'
   | 'iPhone 16'
   | 'iPhone 17 Pro'
-  | 'iPhone 17 Air';
+  | 'iPhone 17 Air'
+  | 'Android';
+
+export type AndroidCameraType =
+  | 'cam1'
+  | 'cam2'
+  | 'cam3'
+  | 'cam4'
+  | 'cam5'
+  | 'cam6'
+  | 'cam7'
+  | 'cam8'
+  | 'cam9';
+
+export type AndroidInterfaceType = 'waterdrop' | 'punchhole';
+
+export const ANDROID_CAMERA_OPTIONS: Array<{
+  id: AndroidCameraType;
+  label: string;
+  subtitle: string;
+}> = [
+  { id: 'cam1', label: 'Camera Type 1', subtitle: 'Triple Vertical Island + Flash' },
+  { id: 'cam2', label: 'Camera Type 2', subtitle: 'Dual Vertical Island + Flash' },
+  { id: 'cam3', label: 'Camera Type 3', subtitle: 'Squircle Dual Lenses + Flash' },
+  { id: 'cam4', label: 'Camera Type 4', subtitle: 'Twin Ring Trio + Flash' },
+  { id: 'cam5', label: 'Camera Type 5', subtitle: 'Squircle Dual + Fingerprint' },
+  { id: 'cam6', label: 'Camera Type 6', subtitle: 'Triple Strip + Flash + Fingerprint' },
+  { id: 'cam7', label: 'Camera Type 7', subtitle: 'Dual Rounded-Square + Flash' },
+  { id: 'cam8', label: 'Camera Type 8', subtitle: 'Centered Halo Circle Module' },
+  { id: 'cam9', label: 'Camera Type 9', subtitle: 'Spark Squircle + Accent Ring' },
+];
+
+export const ANDROID_INTERFACE_OPTIONS: Array<{
+  id: AndroidInterfaceType;
+  label: string;
+  subtitle: string;
+}> = [
+  { id: 'waterdrop', label: 'Interface 1', subtitle: 'Waterdrop V-Notch · Big Bezels' },
+  { id: 'punchhole', label: 'Interface 2', subtitle: 'Center Punch-Hole · Big Bezels' },
+];
+
+export const ANDROID_BATTERY_OPTIONS: number[] = [
+  3500, 4000, 4500, 5000, 5500, 6000, 6200, 6500, 6700, 7000, 7500, 8000, 10000,
+];
 
 export type PhoneChassisColor =
   | 'orange'
@@ -32,12 +76,24 @@ export type PhoneChassisColor =
   | 'teal'
   | 'pink'
   | 'white'
-  | 'black';
+  | 'black'
+  | 'blue'
+  | 'steel'
+  | 'darkred'
+  | 'navyblue'
+  | 'ash';
 
-export type DeviceStorageCapacity = '128GB' | '256GB' | '512GB' | '1TB';
+export type DeviceStorageCapacity = '32GB' | '64GB' | '128GB' | '256GB' | '512GB' | '1TB';
 
 export const DEVICE_STORAGE_OPTIONS: DeviceStorageCapacity[] = ['256GB', '512GB', '1TB'];
 export const IPHONE_16_STORAGE_OPTIONS: DeviceStorageCapacity[] = ['128GB', '256GB', '512GB'];
+export const ANDROID_STORAGE_OPTIONS: DeviceStorageCapacity[] = [
+  '32GB',
+  '64GB',
+  '128GB',
+  '256GB',
+  '512GB',
+];
 
 export const ALL_CHASSIS_COLORS: PhoneChassisColor[] = [
   'orange',
@@ -55,6 +111,11 @@ export const ALL_CHASSIS_COLORS: PhoneChassisColor[] = [
   'pink',
   'white',
   'black',
+  'blue',
+  'steel',
+  'darkred',
+  'navyblue',
+  'ash',
 ];
 
 export const IPHONE_16_PRO_COLORS: PhoneChassisColor[] = [
@@ -78,6 +139,18 @@ export const IPHONE_17_AIR_COLORS: PhoneChassisColor[] = [
   'lightgold',
   'cloudwhite',
   'spaceblack',
+];
+
+export const ANDROID_COLORS: PhoneChassisColor[] = [
+  'black',
+  'blue',
+  'steel',
+  'silver',
+  'white',
+  'darkred',
+  'skyblue',
+  'navyblue',
+  'ash',
 ];
 
 export const PHONE_CHASSIS_COLOR_OPTIONS: Array<{
@@ -141,6 +214,36 @@ export const PHONE_CHASSIS_COLOR_OPTIONS: Array<{
     accentHex: '#27292e',
   },
   {
+    id: 'blue',
+    label: 'Blue',
+    swatchStyle: 'linear-gradient(145deg, #3b82f6 0%, #1d4ed8 100%)',
+    accentHex: '#2563eb',
+  },
+  {
+    id: 'steel',
+    label: 'Steel',
+    swatchStyle: 'linear-gradient(145deg, #94a3b8 0%, #475569 100%)',
+    accentHex: '#64748b',
+  },
+  {
+    id: 'darkred',
+    label: 'Dark Red',
+    swatchStyle: 'linear-gradient(145deg, #b91c1c 0%, #6b0f1a 100%)',
+    accentHex: '#8b1420',
+  },
+  {
+    id: 'navyblue',
+    label: 'Navy Blue',
+    swatchStyle: 'linear-gradient(145deg, #273e6b 0%, #111f3d 100%)',
+    accentHex: '#1b2f57',
+  },
+  {
+    id: 'ash',
+    label: 'Ash',
+    swatchStyle: 'linear-gradient(145deg, #c4c9d0 0%, #7d8590 100%)',
+    accentHex: '#9aa2ad',
+  },
+  {
     id: 'orange',
     label: 'Orange',
     swatchStyle: 'linear-gradient(145deg, #f8934e 0%, #dc611e 100%)',
@@ -182,11 +285,31 @@ export function isValidChassisColor(raw: unknown): raw is PhoneChassisColor {
   return typeof raw === 'string' && ALL_CHASSIS_COLORS.includes(raw as PhoneChassisColor);
 }
 
+export function isValidAndroidCameraType(raw: unknown): raw is AndroidCameraType {
+  return (
+    raw === 'cam1' ||
+    raw === 'cam2' ||
+    raw === 'cam3' ||
+    raw === 'cam4' ||
+    raw === 'cam5' ||
+    raw === 'cam6' ||
+    raw === 'cam7' ||
+    raw === 'cam8' ||
+    raw === 'cam9'
+  );
+}
+
+export function isValidAndroidInterfaceType(raw: unknown): raw is AndroidInterfaceType {
+  return raw === 'waterdrop' || raw === 'punchhole';
+}
+
 export function getColorsForDeviceModel(
   model: ShopitDeviceModelLabel | DeviceModel
 ): typeof PHONE_CHASSIS_COLOR_OPTIONS {
   let allowed: PhoneChassisColor[];
-  if (model === 'iPhone 16 Pro' || model === 'iPhone16Pro') {
+  if (model === 'Android' || model === 'android') {
+    allowed = ANDROID_COLORS;
+  } else if (model === 'iPhone 16 Pro' || model === 'iPhone16Pro') {
     allowed = IPHONE_16_PRO_COLORS;
   } else if (
     model === 'iPhone 16' ||
@@ -206,6 +329,9 @@ export function getColorsForDeviceModel(
 export function getStorageOptionsForDeviceModel(
   model: ShopitDeviceModelLabel | DeviceModel
 ): DeviceStorageCapacity[] {
+  if (model === 'Android' || model === 'android') {
+    return ANDROID_STORAGE_OPTIONS;
+  }
   if (
     model === 'iPhone 16 Pro' ||
     model === 'iPhone16Pro' ||
@@ -221,15 +347,18 @@ export function getStorageOptionsForDeviceModel(
 
 export function toDeviceModel(
   modelLabel?: string | null
-): 'iPhone16' | 'iPhone16Plus' | 'iPhone16Pro' | 'iPhone17Air' | 'iPhone17Pro' {
+): 'iPhone16' | 'iPhone16Plus' | 'iPhone16Pro' | 'iPhone17Air' | 'iPhone17Pro' | 'android' {
+  if (modelLabel === 'Android' || modelLabel === 'android') return 'android';
   if (modelLabel === 'iPhone 16 Pro' || modelLabel === 'iPhone16Pro') return 'iPhone16Pro';
   if (modelLabel === 'iPhone 16 Plus' || modelLabel === 'iPhone16Plus') return 'iPhone16Plus';
   if (modelLabel === 'iPhone 16' || modelLabel === 'iPhone16') return 'iPhone16';
   if (modelLabel === 'iPhone 17 Air' || modelLabel === 'iPhone17Air') return 'iPhone17Air';
-  return 'iPhone17Pro';
+  if (modelLabel === 'iPhone 17 Pro' || modelLabel === 'iPhone17Pro') return 'iPhone17Pro';
+  return 'android';
 }
 
-export function formatDeviceModelLabel(model: DeviceModel): string {
+export function formatDeviceModelLabel(model: DeviceModel, customAndroidName?: string): string {
+  if (model === 'android') return customAndroidName?.trim() || readAndroidPhoneName();
   if (model === 'iPhone16Pro') return 'iPhone 16 Pro';
   if (model === 'iPhone16Plus') return 'iPhone 16 Plus';
   if (model === 'iPhone16') return 'iPhone 16';
@@ -276,12 +405,23 @@ export const DEVICE_STORAGE_KEY = 'ios_device_storage';
 export const DEVICE_NAME_STORAGE_KEY = 'ios_device_name';
 export const DEVICE_NAME_CUSTOM_KEY = 'ios_device_name_custom';
 
+export const ANDROID_PHONE_NAME_KEY = 'ios_android_phone_name';
+export const ANDROID_CAMERA_TYPE_KEY = 'ios_android_camera_type';
+export const ANDROID_INTERFACE_TYPE_KEY = 'ios_android_interface_type';
+export const ANDROID_BATTERY_MAH_KEY = 'ios_android_battery_mah';
+
 export const DEVICE_MODEL_UPDATED_EVENT = 'ios_device_model_updated';
 export const ACTION_BUTTON_UPDATED_EVENT = 'ios_action_button_updated';
 export const FLASHLIGHT_UPDATED_EVENT = 'cc_flashlight_change';
 export const PHONE_CHASSIS_COLOR_UPDATED_EVENT = 'ios_phone_chassis_color_updated';
 export const DEVICE_STORAGE_UPDATED_EVENT = 'ios_device_storage_updated';
 export const DEVICE_NAME_UPDATED_EVENT = 'ios_device_name_updated';
+export const ANDROID_SPECS_UPDATED_EVENT = 'ios_android_specs_updated';
+
+export const DEFAULT_ANDROID_PHONE_NAME = 'Tecno Pop 10';
+export const DEFAULT_ANDROID_CAMERA_TYPE: AndroidCameraType = 'cam6';
+export const DEFAULT_ANDROID_INTERFACE_TYPE: AndroidInterfaceType = 'waterdrop';
+export const DEFAULT_ANDROID_BATTERY_MAH = 5000;
 
 export const SYSTEM_ACTION_OPTIONS: ActionButtonSystemOption[] = [
   {
@@ -319,10 +459,12 @@ export function readDeviceModel(): DeviceModel {
     if (raw === 'iPhone16Plus') return 'iPhone16Plus';
     if (raw === 'iPhone16Pro') return 'iPhone16Pro';
     if (raw === 'iPhone17Air') return 'iPhone17Air';
+    if (raw === 'iPhone17Pro') return 'iPhone17Pro';
     if (raw === 'standard') return 'standard';
-    return 'iPhone17Pro';
+    if (raw === 'android') return 'android';
+    return 'android';
   } catch {
-    return 'iPhone17Pro';
+    return 'android';
   }
 }
 
@@ -335,15 +477,93 @@ export function setDeviceModel(model: DeviceModel): void {
   window.dispatchEvent(new CustomEvent(DEVICE_MODEL_UPDATED_EVENT, { detail: { model } }));
 }
 
+export function readAndroidPhoneName(): string {
+  try {
+    const raw = localStorage.getItem(ANDROID_PHONE_NAME_KEY);
+    if (raw && raw.trim().length > 0) return raw.trim();
+    return DEFAULT_ANDROID_PHONE_NAME;
+  } catch {
+    return DEFAULT_ANDROID_PHONE_NAME;
+  }
+}
+
+export function setAndroidPhoneName(name: string): void {
+  const clean = name.trim() || DEFAULT_ANDROID_PHONE_NAME;
+  try {
+    localStorage.setItem(ANDROID_PHONE_NAME_KEY, clean);
+  } catch {
+    // ignore
+  }
+  window.dispatchEvent(new CustomEvent(ANDROID_SPECS_UPDATED_EVENT, { detail: { phoneName: clean } }));
+}
+
+export function readAndroidCameraType(): AndroidCameraType {
+  try {
+    const raw = localStorage.getItem(ANDROID_CAMERA_TYPE_KEY);
+    if (isValidAndroidCameraType(raw)) return raw;
+    return DEFAULT_ANDROID_CAMERA_TYPE;
+  } catch {
+    return DEFAULT_ANDROID_CAMERA_TYPE;
+  }
+}
+
+export function setAndroidCameraType(cameraType: AndroidCameraType): void {
+  try {
+    localStorage.setItem(ANDROID_CAMERA_TYPE_KEY, cameraType);
+  } catch {
+    // ignore
+  }
+  window.dispatchEvent(new CustomEvent(ANDROID_SPECS_UPDATED_EVENT, { detail: { cameraType } }));
+}
+
+export function readAndroidInterfaceType(): AndroidInterfaceType {
+  try {
+    const raw = localStorage.getItem(ANDROID_INTERFACE_TYPE_KEY);
+    if (isValidAndroidInterfaceType(raw)) return raw;
+    return DEFAULT_ANDROID_INTERFACE_TYPE;
+  } catch {
+    return DEFAULT_ANDROID_INTERFACE_TYPE;
+  }
+}
+
+export function setAndroidInterfaceType(interfaceType: AndroidInterfaceType): void {
+  try {
+    localStorage.setItem(ANDROID_INTERFACE_TYPE_KEY, interfaceType);
+  } catch {
+    // ignore
+  }
+  window.dispatchEvent(new CustomEvent(ANDROID_SPECS_UPDATED_EVENT, { detail: { interfaceType } }));
+}
+
+export function readAndroidBatteryMah(): number {
+  try {
+    const raw = Number(localStorage.getItem(ANDROID_BATTERY_MAH_KEY));
+    if (Number.isFinite(raw) && raw >= 1000) return raw;
+    return DEFAULT_ANDROID_BATTERY_MAH;
+  } catch {
+    return DEFAULT_ANDROID_BATTERY_MAH;
+  }
+}
+
+export function setAndroidBatteryMah(mah: number): void {
+  const valid = Number.isFinite(mah) && mah >= 1000 ? Math.round(mah) : DEFAULT_ANDROID_BATTERY_MAH;
+  try {
+    localStorage.setItem(ANDROID_BATTERY_MAH_KEY, String(valid));
+  } catch {
+    // ignore
+  }
+  window.dispatchEvent(new CustomEvent(ANDROID_SPECS_UPDATED_EVENT, { detail: { batteryMah: valid } }));
+}
+
 export function readPhoneChassisColor(): PhoneChassisColor {
   try {
     const raw = localStorage.getItem(PHONE_CHASSIS_COLOR_STORAGE_KEY);
     if (isValidChassisColor(raw)) {
       return raw;
     }
-    return 'orange';
+    return readDeviceModel() === 'android' ? 'navyblue' : 'orange';
   } catch {
-    return 'orange';
+    return 'navyblue';
   }
 }
 
@@ -361,12 +581,19 @@ export function setPhoneChassisColor(color: PhoneChassisColor): void {
 export function readDeviceStorage(): DeviceStorageCapacity {
   try {
     const raw = localStorage.getItem(DEVICE_STORAGE_KEY);
-    if (raw === '128GB' || raw === '256GB' || raw === '512GB' || raw === '1TB') {
+    if (
+      raw === '32GB' ||
+      raw === '64GB' ||
+      raw === '128GB' ||
+      raw === '256GB' ||
+      raw === '512GB' ||
+      raw === '1TB'
+    ) {
       return raw;
     }
-    return '256GB';
+    return readDeviceModel() === 'android' ? '64GB' : '256GB';
   } catch {
-    return '256GB';
+    return '64GB';
   }
 }
 
@@ -383,8 +610,12 @@ export function setDeviceStorage(storage: DeviceStorageCapacity): void {
 
 export function formatDefaultDeviceName(
   firstName?: string | null,
-  model: DeviceModel = readDeviceModel()
+  model: DeviceModel = readDeviceModel(),
+  customAndroidName?: string
 ): string {
+  if (model === 'android') {
+    return customAndroidName?.trim() || readAndroidPhoneName();
+  }
   let cleanFirst = (firstName || '').trim().split(/\s+/)[0] || '';
   if (!cleanFirst) {
     try {
@@ -398,6 +629,10 @@ export function formatDefaultDeviceName(
 }
 
 export function readDeviceName(firstNameFallback?: string): string {
+  const model = readDeviceModel();
+  if (model === 'android') {
+    return readAndroidPhoneName();
+  }
   try {
     const saved = localStorage.getItem(DEVICE_NAME_STORAGE_KEY);
     if (saved && saved.trim().length > 0) {
@@ -406,7 +641,7 @@ export function readDeviceName(firstNameFallback?: string): string {
   } catch {
     // ignore
   }
-  return formatDefaultDeviceName(firstNameFallback);
+  return formatDefaultDeviceName(firstNameFallback, model);
 }
 
 export function setDeviceName(name: string, markCustom = true): void {
@@ -417,10 +652,16 @@ export function setDeviceName(name: string, markCustom = true): void {
     } else {
       localStorage.removeItem(DEVICE_NAME_CUSTOM_KEY);
     }
+    if (readDeviceModel() === 'android' && name.trim().length > 0) {
+      localStorage.setItem(ANDROID_PHONE_NAME_KEY, name.trim());
+    }
   } catch {
     // ignore
   }
   window.dispatchEvent(new CustomEvent(DEVICE_NAME_UPDATED_EVENT, { detail: { name } }));
+  if (readDeviceModel() === 'android') {
+    window.dispatchEvent(new CustomEvent(ANDROID_SPECS_UPDATED_EVENT, { detail: { phoneName: name.trim() } }));
+  }
 }
 
 export function isDeviceNameCustomized(): boolean {
@@ -436,7 +677,6 @@ export function readActionButtonConfig(): ActionButtonConfig {
     const raw = localStorage.getItem(ACTION_BUTTON_CONFIG_STORAGE_KEY);
     if (!raw) return DEFAULT_ACTION_BUTTON_CONFIG;
 
-    // Support both JSON object and plain string fallback
     if (raw.startsWith('{')) {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.type === 'system' && typeof parsed.action === 'string') {
@@ -489,10 +729,8 @@ export function getInstalledSimulatorApps(storeItems: AppStoreItem[] = []): Inst
   for (const app of DOCK_APPS) {
     pushApp(app.id, app.name, app.color);
   }
-  // Built-in Calculator present on Home Screen grid
   pushApp('calculator', 'Calculator', 'bg-zinc-900');
 
-  // Dynamically include installed App Store apps (e.g., YouTube, Spotify, Figma Mobile)
   for (const item of storeItems) {
     if (item.isInstalled) {
       pushApp(item.id, item.name, item.iconColor || 'bg-zinc-800');
@@ -522,19 +760,50 @@ export function useHardwareState() {
     readDeviceStorage()
   );
   const [deviceName, setDeviceNameState] = useState<string>(() => readDeviceName());
+  const [androidPhoneName, setAndroidPhoneNameState] = useState<string>(() => readAndroidPhoneName());
+  const [androidCameraType, setAndroidCameraTypeState] = useState<AndroidCameraType>(() =>
+    readAndroidCameraType()
+  );
+  const [androidInterfaceType, setAndroidInterfaceTypeState] = useState<AndroidInterfaceType>(() =>
+    readAndroidInterfaceType()
+  );
+  const [androidBatteryMah, setAndroidBatteryMahState] = useState<number>(() =>
+    readAndroidBatteryMah()
+  );
 
   useEffect(() => {
-    const syncModel = () => setDeviceModelState(readDeviceModel());
+    const syncModel = () => {
+      setDeviceModelState(readDeviceModel());
+      setDeviceNameState(readDeviceName());
+      setChassisColorState(readPhoneChassisColor());
+      setDeviceStorageState(readDeviceStorage());
+    };
     const syncAction = () => setActionButtonConfigState(readActionButtonConfig());
     const syncColor = () => setChassisColorState(readPhoneChassisColor());
     const syncStorage = () => setDeviceStorageState(readDeviceStorage());
     const syncName = () => setDeviceNameState(readDeviceName());
+    const syncAndroid = () => {
+      setAndroidPhoneNameState(readAndroidPhoneName());
+      setAndroidCameraTypeState(readAndroidCameraType());
+      setAndroidInterfaceTypeState(readAndroidInterfaceType());
+      setAndroidBatteryMahState(readAndroidBatteryMah());
+      setDeviceNameState(readDeviceName());
+    };
     const handleStorage = (e: StorageEvent) => {
       if (e.key === DEVICE_MODEL_STORAGE_KEY || e.key === null) syncModel();
       if (e.key === ACTION_BUTTON_CONFIG_STORAGE_KEY || e.key === null) syncAction();
       if (e.key === PHONE_CHASSIS_COLOR_STORAGE_KEY || e.key === null) syncColor();
       if (e.key === DEVICE_STORAGE_KEY || e.key === null) syncStorage();
       if (e.key === DEVICE_NAME_STORAGE_KEY || e.key === null) syncName();
+      if (
+        e.key === ANDROID_PHONE_NAME_KEY ||
+        e.key === ANDROID_CAMERA_TYPE_KEY ||
+        e.key === ANDROID_INTERFACE_TYPE_KEY ||
+        e.key === ANDROID_BATTERY_MAH_KEY ||
+        e.key === null
+      ) {
+        syncAndroid();
+      }
     };
 
     window.addEventListener(DEVICE_MODEL_UPDATED_EVENT, syncModel);
@@ -542,6 +811,7 @@ export function useHardwareState() {
     window.addEventListener(PHONE_CHASSIS_COLOR_UPDATED_EVENT, syncColor);
     window.addEventListener(DEVICE_STORAGE_UPDATED_EVENT, syncStorage);
     window.addEventListener(DEVICE_NAME_UPDATED_EVENT, syncName);
+    window.addEventListener(ANDROID_SPECS_UPDATED_EVENT, syncAndroid);
     window.addEventListener('storage', handleStorage);
 
     return () => {
@@ -550,18 +820,9 @@ export function useHardwareState() {
       window.removeEventListener(PHONE_CHASSIS_COLOR_UPDATED_EVENT, syncColor);
       window.removeEventListener(DEVICE_STORAGE_UPDATED_EVENT, syncStorage);
       window.removeEventListener(DEVICE_NAME_UPDATED_EVENT, syncName);
+      window.removeEventListener(ANDROID_SPECS_UPDATED_EVENT, syncAndroid);
       window.removeEventListener('storage', handleStorage);
     };
-  }, []);
-
-  const upgradeToIPhone17Pro = useCallback(() => {
-    setDeviceModel('iPhone17Pro');
-    setDeviceModelState('iPhone17Pro');
-    if (!isDeviceNameCustomized()) {
-      const nextDefault = formatDefaultDeviceName(undefined, 'iPhone17Pro');
-      setDeviceName(nextDefault, false);
-      setDeviceNameState(nextDefault);
-    }
   }, []);
 
   const updateActionButtonConfig = useCallback((config: ActionButtonConfig) => {
@@ -582,16 +843,24 @@ export function useHardwareState() {
   const updateDeviceName = useCallback((name: string) => {
     setDeviceName(name, true);
     setDeviceNameState(name);
+    if (readDeviceModel() === 'android' && name.trim().length > 0) {
+      setAndroidPhoneNameState(name.trim());
+    }
+  }, []);
+
+  const updateAndroidPhoneName = useCallback((name: string) => {
+    setAndroidPhoneName(name);
+    setAndroidPhoneNameState(name.trim() || DEFAULT_ANDROID_PHONE_NAME);
   }, []);
 
   return {
     deviceModel,
+    isAndroid: deviceModel === 'android',
     isIPhone16: deviceModel === 'iPhone16',
     isIPhone16Plus: deviceModel === 'iPhone16Plus',
     isIPhone16Pro: deviceModel === 'iPhone16Pro',
     isIPhone17Pro: deviceModel === 'iPhone17Pro',
     isIPhone17Air: deviceModel === 'iPhone17Air',
-    upgradeToIPhone17Pro,
     actionButtonConfig,
     updateActionButtonConfig,
     chassisColor,
@@ -600,5 +869,10 @@ export function useHardwareState() {
     updateDeviceStorage,
     deviceName,
     updateDeviceName,
+    androidPhoneName,
+    updateAndroidPhoneName,
+    androidCameraType,
+    androidInterfaceType,
+    androidBatteryMah,
   };
 }

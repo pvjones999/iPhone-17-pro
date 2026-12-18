@@ -8,6 +8,7 @@ import { WidgetClock } from './WidgetClock';
 import { WidgetCalendar } from './WidgetCalendar';
 import { isDarkWallpaper } from '../lib/wallpaper';
 import { getSimulatedTime, SIMULATED_TIME_OFFSET_EVENT } from '../lib/time';
+import { useHardwareState } from '../lib/hardware';
 
 interface HomeScreenProps {
   onAppClick: (id: string) => void;
@@ -64,6 +65,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
   events = []
 }) => {
   const darkLabels = isDarkWallpaper(wallpaper);
+  const { isAndroid } = useHardwareState();
   const [currentPage, setCurrentPageState] = useState(0);
   const directionRef = useRef(0);
   const [calendarIconDate, setCalendarIconDate] = useState(() => {
@@ -166,6 +168,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
 
   // Helper to resolve metadata
   const getAppMetadata = (id: string) => {
+    if (id === 'appstore' && isAndroid) {
+      return { name: 'Play Store', iconType: 'playstore' };
+    }
     if (ALL_APPS_DATA[id]) {
       return ALL_APPS_DATA[id];
     }
@@ -356,6 +361,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
         return (
           <div className="w-13 h-13 rounded-2xl bg-gradient-to-tr from-orange-400 to-orange-650 flex items-center justify-center shadow-md select-none pointer-events-none">
             <Rocket className="w-7 h-7 text-white fill-orange-300/25" />
+          </div>
+        );
+      case 'playstore':
+        return (
+          <div className="w-13 h-13 rounded-2xl bg-white border border-zinc-200 flex items-center justify-center shadow-md select-none pointer-events-none">
+            <svg viewBox="0 0 24 24" className="w-7 h-7" xmlns="http://www.w3.org/2000/svg">
+              <path d="M3.6 2.3C3.3 2.6 3.1 3.1 3.1 3.8v16.4c0 .7.2 1.2.5 1.5l.1.1 9.2-9.2v-.2L3.7 2.2l-.1.1z" fill="#00D2FF" />
+              <path d="M16 15.6l-3.1-3.1v-.2L16 9.2l.1.1 3.7 2.1c1 .6 1 1.6 0 2.2l-3.7 2h-.1z" fill="#FFCE00" />
+              <path d="M16.1 15.5L12.9 12.4 3.6 21.7c.3.4.9.4 1.6 0l10.9-6.2z" fill="#F04A4B" />
+              <path d="M16.1 9.3L5.2 3.1c-.7-.4-1.3-.3-1.6 0l9.3 9.3 3.2-3.1z" fill="#00E676" />
+            </svg>
           </div>
         );
       case 'appstore':

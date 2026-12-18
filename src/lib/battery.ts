@@ -2,8 +2,11 @@ import { useState, useEffect } from 'react';
 import {
   type DeviceModel,
   readDeviceModel,
+  readAndroidBatteryMah,
   DEVICE_MODEL_UPDATED_EVENT,
   DEVICE_MODEL_STORAGE_KEY,
+  ANDROID_SPECS_UPDATED_EVENT,
+  ANDROID_BATTERY_MAH_KEY,
 } from './hardware';
 
 export interface BatteryState {
@@ -20,6 +23,20 @@ export interface DeviceBatterySpec {
   saverDrainMinutes: number;
   normalDrainMs: number;
   saverDrainMs: number;
+}
+
+export function buildAndroidBatterySpec(mah: number = readAndroidBatteryMah()): DeviceBatterySpec {
+  const safeMah = Number.isFinite(mah) && mah >= 1000 ? Math.round(mah) : 5000;
+  const normalDrainMinutes = Math.max(3, Math.round(safeMah / 1000));
+  const saverDrainMinutes = normalDrainMinutes + 1;
+  return {
+    capacityMah: safeMah,
+    capacityLabel: `${safeMah.toLocaleString()} mAh`,
+    normalDrainMinutes,
+    saverDrainMinutes,
+    normalDrainMs: normalDrainMinutes * 60_000,
+    saverDrainMs: saverDrainMinutes * 60_000,
+  };
 }
 
 export const DEVICE_BATTERY_SPECS: Record<DeviceModel, DeviceBatterySpec> = {
@@ -71,9 +88,13 @@ export const DEVICE_BATTERY_SPECS: Record<DeviceModel, DeviceBatterySpec> = {
     normalDrainMs: 3 * 60_000,
     saverDrainMs: 4 * 60_000,
   },
+  android: buildAndroidBatterySpec(5000),
 };
 
 export function getBatterySpecsForModel(model: DeviceModel = readDeviceModel()): DeviceBatterySpec {
+  if (model === 'android') {
+    return buildAndroidBatterySpec(readAndroidBatteryMah());
+  }
   return DEVICE_BATTERY_SPECS[model] || DEVICE_BATTERY_SPECS.iPhone17Pro;
 }
 
@@ -286,12 +307,14 @@ export function useDeviceBatterySpecs(): DeviceBatterySpec {
   useEffect(() => {
     const sync = () => setSpecs(getBatterySpecsForModel());
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === DEVICE_MODEL_STORAGE_KEY || e.key === null) sync();
+      if (e.key === DEVICE_MODEL_STORAGE_KEY || e.key === ANDROID_BATTERY_MAH_KEY || e.key === null) sync();
     };
     window.addEventListener(DEVICE_MODEL_UPDATED_EVENT, sync);
+    window.addEventListener(ANDROID_SPECS_UPDATED_EVENT, sync);
     window.addEventListener('storage', handleStorage);
     return () => {
       window.removeEventListener(DEVICE_MODEL_UPDATED_EVENT, sync);
+      window.removeEventListener(ANDROID_SPECS_UPDATED_EVENT, sync);
       window.removeEventListener('storage', handleStorage);
     };
   }, []);

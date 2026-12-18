@@ -15,6 +15,7 @@ import {
   getActiveICloudAccount,
   getAvailableAppStoreCatalogUpdates,
 } from '../lib/icloudSystem';
+import { useHardwareState } from '../lib/hardware';
 
 interface AppStoreUpdatesViewProps {
   onTriggerNotification?: (title: string, body: string, app?: string) => void;
@@ -38,6 +39,9 @@ export const AppStoreUpdatesView: React.FC<AppStoreUpdatesViewProps> = ({
   const [justUpdated, setJustUpdated] = useState<{ shopit?: number; polanco?: number }>({});
 
   const activeAccount = getActiveICloudAccount();
+  const { isAndroid } = useHardwareState();
+  const storeName = isAndroid ? 'Play Store' : 'App Store';
+  const cloudName = isAndroid ? 'Google Account' : 'iCloud';
 
   const loadUpdates = async (sourceId = selectedSource) => {
     setIsLoading(true);
@@ -67,10 +71,10 @@ export const AppStoreUpdatesView: React.FC<AppStoreUpdatesViewProps> = ({
     setUpdatingApp(null);
     setJustUpdated((prev) => ({ ...prev, shopit: count }));
     onTriggerNotification?.(
-      'App Store',
-      `Shopit updated with ${count} unpurchased item${count === 1 ? '' : 's'} from iCloud.`
+      storeName,
+      `Shopit updated with ${count} unpurchased item${count === 1 ? '' : 's'} from ${cloudName}.`
     );
-    addLog?.(`App Store Updates: Loaded ${count} unpurchased Shopit items into ${activeAccount.icloudName}.`);
+    addLog?.(`${storeName} Updates: Loaded ${count} unpurchased Shopit items into ${activeAccount.icloudName}.`);
     await loadUpdates(selectedSource);
   };
 
@@ -82,10 +86,10 @@ export const AppStoreUpdatesView: React.FC<AppStoreUpdatesViewProps> = ({
     setUpdatingApp(null);
     setJustUpdated((prev) => ({ ...prev, polanco: count }));
     onTriggerNotification?.(
-      'App Store',
-      `Polanco Motors updated with ${count} unpurchased vehicle${count === 1 ? '' : 's'} from iCloud.`
+      storeName,
+      `Polanco Motors updated with ${count} unpurchased vehicle${count === 1 ? '' : 's'} from ${cloudName}.`
     );
-    addLog?.(`App Store Updates: Loaded ${count} unpurchased Polanco Motors vehicles into ${activeAccount.icloudName}.`);
+    addLog?.(`${storeName} Updates: Loaded ${count} unpurchased Polanco Motors vehicles into ${activeAccount.icloudName}.`);
     await loadUpdates(selectedSource);
   };
 
@@ -98,10 +102,10 @@ export const AppStoreUpdatesView: React.FC<AppStoreUpdatesViewProps> = ({
     setUpdatingApp(null);
     setJustUpdated({ shopit: sCount, polanco: pCount });
     onTriggerNotification?.(
-      'App Store',
-      `Updated Shopit (+${sCount}) and Polanco Motors (+${pCount}) from iCloud.`
+      storeName,
+      `Updated Shopit (+${sCount}) and Polanco Motors (+${pCount}) from ${cloudName}.`
     );
-    addLog?.(`App Store Updates: Synced Shopit (+${sCount}) and Polanco (+${pCount}).`);
+    addLog?.(`${storeName} Updates: Synced Shopit (+${sCount}) and Polanco (+${pCount}).`);
     await loadUpdates(selectedSource);
   };
 
@@ -115,10 +119,10 @@ export const AppStoreUpdatesView: React.FC<AppStoreUpdatesViewProps> = ({
           <div>
             <h3 className="text-[13px] font-extrabold text-zinc-900 flex items-center gap-1.5">
               <CloudDownload className="w-4 h-4 text-blue-600" />
-              iCloud App Updates
+              {isAndroid ? 'Play Store App Updates' : 'iCloud App Updates'}
             </h3>
             <p className="text-[10px] text-zinc-500 mt-0.5 leading-snug">
-              Load Shopit &amp; Polanco Motors items from another iCloud account as unpurchased.
+              Load Shopit &amp; Polanco Motors items from another {cloudName} as unpurchased.
             </p>
           </div>
           {totalPending > 0 && (
@@ -133,7 +137,7 @@ export const AppStoreUpdatesView: React.FC<AppStoreUpdatesViewProps> = ({
           )}
         </div>
 
-        {/* Source iCloud Account Filter */}
+        {/* Source Account Filter */}
         {updates.sourceAccounts.length > 0 && (
           <div className="pt-2 border-t border-zinc-100 flex items-center justify-between gap-2">
             <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wide shrink-0">
@@ -144,7 +148,7 @@ export const AppStoreUpdatesView: React.FC<AppStoreUpdatesViewProps> = ({
               onChange={(e) => setSelectedSource(e.target.value)}
               className="text-[11px] font-semibold bg-zinc-100 border border-zinc-200 rounded-lg px-2 py-1 text-zinc-800 outline-none max-w-[180px]"
             >
-              <option value="all">All Other iCloud Accounts</option>
+              <option value="all">All Other {cloudName}s</option>
               {updates.sourceAccounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
                   {acc.name}
@@ -158,7 +162,7 @@ export const AppStoreUpdatesView: React.FC<AppStoreUpdatesViewProps> = ({
       {isLoading ? (
         <div className="py-10 flex flex-col items-center justify-center text-zinc-400 gap-2">
           <RefreshCw className="w-5 h-5 animate-spin text-blue-500" />
-          <span className="text-[11px] font-medium">Checking iCloud app catalogs...</span>
+          <span className="text-[11px] font-medium">Checking {isAndroid ? 'Play Store' : 'iCloud'} app catalogs...</span>
         </div>
       ) : (
         <div className="space-y-3">
@@ -173,7 +177,7 @@ export const AppStoreUpdatesView: React.FC<AppStoreUpdatesViewProps> = ({
                   <h4 className="text-[13px] font-extrabold text-zinc-900 leading-tight">Shopit</h4>
                   <p className="text-[10px] text-zinc-500 mt-0.5">
                     {updates.shopit.length > 0
-                      ? `${updates.shopit.length} item${updates.shopit.length === 1 ? '' : 's'} ready from other iCloud`
+                      ? `${updates.shopit.length} item${updates.shopit.length === 1 ? '' : 's'} ready from other ${cloudName}`
                       : 'Up to date'}
                   </p>
                 </div>
@@ -236,7 +240,7 @@ export const AppStoreUpdatesView: React.FC<AppStoreUpdatesViewProps> = ({
               </div>
             ) : (
               <p className="text-[10px] text-zinc-400">
-                Items created or bought in another iCloud account appear here to load unpurchased into Shopit.
+                Items created or bought in another {cloudName} appear here to load unpurchased into Shopit.
               </p>
             )}
           </div>
@@ -254,7 +258,7 @@ export const AppStoreUpdatesView: React.FC<AppStoreUpdatesViewProps> = ({
                   </h4>
                   <p className="text-[10px] text-zinc-500 mt-0.5">
                     {updates.polanco.length > 0
-                      ? `${updates.polanco.length} vehicle${updates.polanco.length === 1 ? '' : 's'} ready from other iCloud`
+                      ? `${updates.polanco.length} vehicle${updates.polanco.length === 1 ? '' : 's'} ready from other ${cloudName}`
                       : 'Up to date'}
                   </p>
                 </div>
@@ -317,7 +321,7 @@ export const AppStoreUpdatesView: React.FC<AppStoreUpdatesViewProps> = ({
               </div>
             ) : (
               <p className="text-[10px] text-zinc-400">
-                Vehicles listed or purchased in another iCloud account appear here as unpurchased showroom cars.
+                Vehicles listed or purchased in another {cloudName} appear here as unpurchased showroom cars.
               </p>
             )}
           </div>

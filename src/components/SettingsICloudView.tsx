@@ -17,6 +17,7 @@ import {
   saveICloudAvatar,
   updateICloudProfileMetadata,
 } from '../lib/icloudSystem';
+import { DEVICE_MODEL_UPDATED_EVENT, readDeviceModel } from '../lib/hardware';
 import { compressImageFileToDataUrl } from '../lib/facebookDb';
 
 interface SettingsICloudViewProps {
@@ -40,6 +41,7 @@ export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
   const [mailEmail, setMailEmail] = useState(active.mailEmail);
   const [mailName, setMailName] = useState(active.mailName);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [isAndroid, setIsAndroid] = useState<boolean>(() => readDeviceModel() === 'android');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -52,13 +54,18 @@ export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
     setIcloudEmail(current.icloudEmail);
     setMailEmail(current.mailEmail);
     setMailName(current.mailName);
+    setIsAndroid(readDeviceModel() === 'android');
   };
 
   useEffect(() => {
     syncFromStorage();
     const handler = () => syncFromStorage();
     window.addEventListener(ICLOUD_UPDATED_EVENT, handler);
-    return () => window.removeEventListener(ICLOUD_UPDATED_EVENT, handler);
+    window.addEventListener(DEVICE_MODEL_UPDATED_EVENT, handler);
+    return () => {
+      window.removeEventListener(ICLOUD_UPDATED_EVENT, handler);
+      window.removeEventListener(DEVICE_MODEL_UPDATED_EVENT, handler);
+    };
   }, []);
 
   useEffect(() => {
@@ -111,7 +118,9 @@ export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
           <ChevronLeft className="w-4 h-4" />
           <span>Settings</span>
         </button>
-        <h2 className="text-sm font-bold tracking-tight text-zinc-900">Apple Account &amp; iCloud</h2>
+        <h2 className="text-sm font-bold tracking-tight text-zinc-900">
+          {isAndroid ? 'Google Account' : 'Apple Account & iCloud'}
+        </h2>
         <div className="w-14" />
       </div>
 
@@ -158,11 +167,13 @@ export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
           className="bg-white rounded-2xl border border-zinc-200/80 p-3.5 space-y-2.5 shadow-2xs"
         >
           <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-            Active iCloud &amp; Email Info
+            {isAndroid ? 'Active Google Account & Email Info' : 'Active iCloud & Email Info'}
           </p>
           <div className="grid grid-cols-1 gap-2">
             <div>
-              <label className="text-[9.5px] font-bold text-zinc-500 block mb-0.5">iCloud Name</label>
+              <label className="text-[9.5px] font-bold text-zinc-500 block mb-0.5">
+                {isAndroid ? 'Google Account Name' : 'iCloud Name'}
+              </label>
               <input
                 type="text"
                 value={icloudName}
@@ -171,11 +182,14 @@ export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
               />
             </div>
             <div>
-              <label className="text-[9.5px] font-bold text-zinc-500 block mb-0.5">iCloud Apple ID</label>
+              <label className="text-[9.5px] font-bold text-zinc-500 block mb-0.5">
+                {isAndroid ? 'Google Gmail Address' : 'iCloud Apple ID'}
+              </label>
               <input
                 type="email"
                 value={icloudEmail}
                 onChange={(e) => setIcloudEmail(e.target.value)}
+                placeholder={isAndroid ? 'name@gmail.com' : 'name@icloud.com'}
                 className="w-full rounded-xl bg-zinc-50 border border-zinc-200 px-3 py-2 text-xs font-semibold outline-none focus:border-sky-500"
               />
             </div>
@@ -185,6 +199,7 @@ export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
                 type="email"
                 value={mailEmail}
                 onChange={(e) => setMailEmail(e.target.value)}
+                placeholder={isAndroid ? 'name@gmail.com' : 'name@icloud.com'}
                 className="w-full rounded-xl bg-zinc-50 border border-zinc-200 px-3 py-2 text-xs font-semibold outline-none focus:border-sky-500"
               />
             </div>
@@ -213,19 +228,23 @@ export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
           </button>
         </form>
 
-        {/* Multi-iCloud Switcher Section */}
+        {/* Multi-Account Switcher Section */}
         <div className="space-y-2">
           <div className="flex items-center justify-between px-1">
             <span className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-500 flex items-center gap-1">
-              <Cloud className="w-3.5 h-3.5 text-[#007AFF]" />
-              iCloud Accounts ({accounts.length})
+              {isAndroid ? (
+                <Mail className="w-3.5 h-3.5 text-[#007AFF]" />
+              ) : (
+                <Cloud className="w-3.5 h-3.5 text-[#007AFF]" />
+              )}
+              {isAndroid ? `Google Accounts (${accounts.length})` : `iCloud Accounts (${accounts.length})`}
             </span>
             <button
               type="button"
               onClick={onAddICloudAccount}
               className="text-[11px] font-bold text-[#007AFF] flex items-center gap-0.5 cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" /> Add iCloud
+              <Plus className="w-3.5 h-3.5" /> {isAndroid ? 'Add Google' : 'Add iCloud'}
             </button>
           </div>
 
@@ -276,7 +295,8 @@ export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
             onClick={onAddICloudAccount}
             className="w-full py-3 rounded-2xl bg-white border border-sky-200 text-[#007AFF] text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-sky-50 active:scale-[0.99] transition cursor-pointer shadow-2xs"
           >
-            <Plus className="w-4 h-4" /> Add Another iCloud Account
+            <Plus className="w-4 h-4" />{' '}
+            {isAndroid ? 'Add Another Google Account' : 'Add Another iCloud Account'}
           </button>
         </div>
       </div>

@@ -21,10 +21,26 @@ import {
   executeSelectiveDeviceReset,
   getActiveICloudAccountId,
   isUsableStorageDevice,
+  sanitizeMailsForDevice,
   switchToActivatedStorageDevice,
   switchToICloudAccount,
 } from './lib/icloudSystem';
-import { setDeviceModel, setDeviceStorage, setPhoneChassisColor } from './lib/hardware';
+import {
+  DEFAULT_ANDROID_BATTERY_MAH,
+  DEFAULT_ANDROID_CAMERA_TYPE,
+  DEFAULT_ANDROID_INTERFACE_TYPE,
+  DEFAULT_ANDROID_PHONE_NAME,
+  formatDeviceModelLabel,
+  readAndroidPhoneName,
+  readDeviceModel,
+  setAndroidBatteryMah,
+  setAndroidCameraType,
+  setAndroidInterfaceType,
+  setAndroidPhoneName,
+  setDeviceModel,
+  setDeviceStorage,
+  setPhoneChassisColor,
+} from './lib/hardware';
 import { formatChassisColorLabel } from './lib/shopitDb';
 import { IPhoneSetupOverlay, IPhoneSetupOverlayMode } from './components/IPhoneSetupOverlay';
 
@@ -76,7 +92,7 @@ export default function App() {
     const saved = localStorage.getItem('ios_mails');
     let loaded: MailMessage[] = saved ? JSON.parse(saved) : INITIAL_MAILS;
     const seenIds = new Set<string>();
-    return loaded.map((m, idx) => {
+    const deduped = loaded.map((m, idx) => {
       let id = m.id || `mail_init_${idx}`;
       if (seenIds.has(id)) {
         id = `${id}_dup_${idx}_${Math.random().toString(36).substring(2, 7)}`;
@@ -84,6 +100,11 @@ export default function App() {
       seenIds.add(id);
       return { ...m, id };
     });
+    const isAndroidNow = readDeviceModel() === 'android';
+    const { mails: sanitized } = sanitizeMailsForDevice(deduped, isAndroidNow, {
+      phoneLabel: isAndroidNow ? readAndroidPhoneName() : undefined,
+    });
+    return sanitized;
   });
 
   useEffect(() => {
@@ -524,7 +545,8 @@ export default function App() {
   const openApp = (appId: string | null) => {
     if (appId) {
       setOpenApps(prev => (prev.includes(appId) ? prev : [...prev, appId]));
-      const appName = [...INITIAL_APPS, ...DOCK_APPS, { id: 'calculator', name: 'Calculator' }].find(a => a.id === appId)?.name || appId;
+      const rawName = [...INITIAL_APPS, ...DOCK_APPS, { id: 'calculator', name: 'Calculator' }].find(a => a.id === appId)?.name || appId;
+      const appName = appId === 'appstore' && readDeviceModel() === 'android' ? 'Play Store' : rawName;
       addLog(`Launched: ${appName}`);
     }
     setActiveApp(appId);
@@ -541,7 +563,8 @@ export default function App() {
       return;
     }
     if (activeApp) {
-      const appName = [...INITIAL_APPS, ...DOCK_APPS].find(a => a.id === activeApp)?.name || activeApp;
+      const rawName = [...INITIAL_APPS, ...DOCK_APPS].find(a => a.id === activeApp)?.name || activeApp;
+      const appName = activeApp === 'appstore' && readDeviceModel() === 'android' ? 'Play Store' : rawName;
       addLog(`Suspended session: ${appName}`);
     }
     setActiveApp(null);
@@ -579,7 +602,21 @@ export default function App() {
     setNotes(safeReadJson('ios_notes', INITIAL_NOTES));
     setReminders(safeReadJson('ios_reminders', INITIAL_REMINDERS));
     setEvents(safeReadJson('ios_events', INITIAL_EVENTS));
-    setMails(safeReadJson('ios_mails', INITIAL_MAILS));
+    const loadedMails = safeReadJson('ios_mails', INITIAL_MAILS);
+    const isAndroidReload = readDeviceModel() === 'android';
+    const { mails: sanitizedReloadMails, changed: mailsChanged } = sanitizeMailsForDevice(
+      loadedMails,
+      isAndroidReload,
+      { phoneLabel: isAndroidReload ? readAndroidPhoneName() : undefined }
+    );
+    if (mailsChanged) {
+      try {
+        localStorage.setItem('ios_mails', JSON.stringify(sanitizedReloadMails));
+      } catch {
+        // ignore
+      }
+    }
+    setMails(sanitizedReloadMails);
     setChats(safeReadJson('ios_chats', INITIAL_CHATS));
     const nextSongs = safeReadJson('ios_songs', INITIAL_SONGS);
     setSongs(nextSongs);
@@ -651,7 +688,11 @@ export default function App() {
       const detail = (e as CustomEvent<{ storageItem?: any }>).detail;
       const targetItem = detail?.storageItem;
       if (!targetItem) return;
-      const label = `${targetItem.deviceModelType || 'iPhone 17 Pro'} · ${formatChassisColorLabel(
+      const label = `${
+        targetItem.deviceModelType === 'Android'
+          ? targetItem.androidPhoneName || DEFAULT_ANDROID_PHONE_NAME
+          : targetItem.deviceModelType || 'iPhone 17 Pro'
+      } · ${formatChassisColorLabel(
         targetItem.deviceColor
       )} · ${targetItem.deviceStorage || '256GB'}`;
       setOpenApps([]);
@@ -660,7 +701,7 @@ export default function App() {
       setSetupOverlayMode({ type: 'switching_device', targetLabel: label });
       await Promise.all([
         switchToActivatedStorageDevice(targetItem),
-        new Promise((res) => window.setTimeout(res, 1900)),
+        new Promise((res) => window.setTimeout(res, 250)),
       ]);
       reloadOsStateFromStorage();
       setSetupOverlayMode(null);
@@ -769,7 +810,10 @@ export default function App() {
                       <div id="switcher_cards_scroller" className="flex-1 flex items-center gap-3.5 overflow-x-auto py-4 px-1 scrollbar-none snap-x snap-mandatory">
                         {openApps.map(appId => {
                           const appConfig = [...INITIAL_APPS, ...DOCK_APPS].find(a => a.id === appId);
-                          const appName = appConfig?.name || appId;
+                          const appName =
+                            appId === 'appstore' && readDeviceModel() === 'android'
+                              ? 'Play Store'
+                              : appConfig?.name || appId;
                           
                           return (
                             <div 
@@ -982,6 +1026,12 @@ export default function App() {
                   setDeviceModel(enrichedDevice.model);
                   setPhoneChassisColor(enrichedDevice.color);
                   setDeviceStorage(enrichedDevice.storage);
+                  if (enrichedDevice.model === 'android') {
+                    setAndroidPhoneName(enrichedDevice.androidPhoneName || DEFAULT_ANDROID_PHONE_NAME);
+                    setAndroidCameraType(enrichedDevice.androidCameraType || DEFAULT_ANDROID_CAMERA_TYPE);
+                    setAndroidInterfaceType(enrichedDevice.androidInterfaceType || DEFAULT_ANDROID_INTERFACE_TYPE);
+                    setAndroidBatteryMah(enrichedDevice.androidBatteryMah || DEFAULT_ANDROID_BATTERY_MAH);
+                  }
                   setWallpaper(freshWp);
                   try {
                     localStorage.setItem('systemWallpaper', freshWp);
@@ -1002,11 +1052,16 @@ export default function App() {
                 onCompleteSetup={(profile) => {
                   reloadOsStateFromStorage();
                   setSetupOverlayMode(null);
+                  const activeModel = readDeviceModel();
+                  const welcomeTitle =
+                    activeModel === 'android'
+                      ? `Welcome to ${readAndroidPhoneName()}`
+                      : `Welcome to ${formatDeviceModelLabel(activeModel)}`;
                   triggerNotification(
-                    'Welcome to iPhone',
+                    welcomeTitle,
                     `Signed in as ${profile.icloudName} (${profile.mailEmail}).`
                   );
-                  addLog(`iPhone Setup: Started with iCloud ${profile.icloudEmail} and Mail ${profile.mailEmail}.`);
+                  addLog(`Device Setup: Started with ${profile.mailEmail}.`);
                 }}
                 onCancelAddICloud={() => setSetupOverlayMode(null)}
               />
@@ -1018,7 +1073,7 @@ export default function App() {
 
       {/* Humble footer */}
       <footer className="text-center py-4 border-t border-slate-900 bg-slate-950/80 shrink-0 z-10">
-        <p className="text-[10px] text-slate-500 tracking-wide font-medium">iPhone 17 Web Simulator • Powered by React & Tailwind 4 • Designed and Built in AI Studio</p>
+        <p className="text-[10px] text-slate-500 tracking-wide font-medium">Mobile Web Simulator • Powered by React & Tailwind 4 • Designed and Built in AI Studio</p>
       </footer>
     </div>
   );

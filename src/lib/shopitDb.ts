@@ -1,7 +1,15 @@
 import { getHeavyItem, setHeavyItem } from './db';
 import {
+  DEFAULT_ANDROID_BATTERY_MAH,
+  DEFAULT_ANDROID_CAMERA_TYPE,
+  DEFAULT_ANDROID_INTERFACE_TYPE,
+  DEFAULT_ANDROID_PHONE_NAME,
   getColorsForDeviceModel,
   getStorageOptionsForDeviceModel,
+  isValidAndroidCameraType,
+  isValidAndroidInterfaceType,
+  type AndroidCameraType,
+  type AndroidInterfaceType,
   type DeviceStorageCapacity,
   type PhoneChassisColor,
   type ShopitDeviceModelLabel,
@@ -48,6 +56,11 @@ export interface ShopitProduct {
   deviceModelType?: ShopitDeviceModelLabel;
   deviceColor?: PhoneChassisColor;
   deviceStorage?: DeviceStorageCapacity;
+  // Android-specific hardware metadata
+  androidPhoneName?: string;
+  androidCameraType?: AndroidCameraType;
+  androidInterfaceType?: AndroidInterfaceType;
+  androidBatteryMah?: number;
 }
 
 export interface ShopitPendingCheckoutTx {
@@ -108,23 +121,44 @@ function normalizeProduct(raw: Partial<ShopitProduct> & { id?: string }): Shopit
     : undefined;
   const isUsableDevice = isDevice && deviceUsability === 'usable';
   const modelType: ShopitDeviceModelLabel =
+    raw.deviceModelType === 'Android' ||
     raw.deviceModelType === 'iPhone 16 Pro' ||
     raw.deviceModelType === 'iPhone 16 Plus' ||
     raw.deviceModelType === 'iPhone 16' ||
     raw.deviceModelType === 'iPhone 17 Air' ||
     raw.deviceModelType === 'iPhone 17 Pro'
       ? raw.deviceModelType
-      : 'iPhone 17 Pro';
+      : 'Android';
   const allowedColors = getColorsForDeviceModel(modelType).map((c) => c.id);
   const normalizedColor: PhoneChassisColor =
     raw.deviceColor && allowedColors.includes(raw.deviceColor)
       ? raw.deviceColor
-      : allowedColors[0] || 'orange';
+      : allowedColors[0] || (modelType === 'Android' ? 'navyblue' : 'orange');
   const allowedStorages = getStorageOptionsForDeviceModel(modelType);
   const normalizedStorage: DeviceStorageCapacity =
     raw.deviceStorage && allowedStorages.includes(raw.deviceStorage)
       ? raw.deviceStorage
-      : allowedStorages[0] || '256GB';
+      : allowedStorages[0] || (modelType === 'Android' ? '64GB' : '256GB');
+
+  const isAndroidProd = modelType === 'Android';
+  const androidPhoneName =
+    typeof raw.androidPhoneName === 'string' && raw.androidPhoneName.trim()
+      ? raw.androidPhoneName.trim()
+      : DEFAULT_ANDROID_PHONE_NAME;
+  const androidCameraType: AndroidCameraType = isValidAndroidCameraType(raw.androidCameraType)
+    ? raw.androidCameraType
+    : DEFAULT_ANDROID_CAMERA_TYPE;
+  const androidInterfaceType: AndroidInterfaceType = isValidAndroidInterfaceType(
+    raw.androidInterfaceType
+  )
+    ? raw.androidInterfaceType
+    : DEFAULT_ANDROID_INTERFACE_TYPE;
+  const androidBatteryMah =
+    raw.androidBatteryMah !== undefined &&
+    Number.isFinite(Number(raw.androidBatteryMah)) &&
+    Number(raw.androidBatteryMah) >= 1000
+      ? Math.round(Number(raw.androidBatteryMah))
+      : DEFAULT_ANDROID_BATTERY_MAH;
 
   return {
     id: raw.id || `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
@@ -149,6 +183,14 @@ function normalizeProduct(raw: Partial<ShopitProduct> & { id?: string }): Shopit
                 deviceModelType: modelType,
                 deviceColor: normalizedColor,
                 deviceStorage: normalizedStorage,
+                ...(isAndroidProd
+                  ? {
+                      androidPhoneName,
+                      androidCameraType,
+                      androidInterfaceType,
+                      androidBatteryMah,
+                    }
+                  : {}),
               }
             : {}),
         }
@@ -349,6 +391,11 @@ export function formatChassisColorLabel(color?: PhoneChassisColor | string): str
   if (color === 'pink') return 'Pink';
   if (color === 'white') return 'White';
   if (color === 'black') return 'Black';
+  if (color === 'blue') return 'Blue';
+  if (color === 'steel') return 'Steel';
+  if (color === 'darkred') return 'Dark Red';
+  if (color === 'navyblue') return 'Navy Blue';
+  if (color === 'ash') return 'Ash';
   if (color === 'skyblue') return 'Sky Blue';
   if (color === 'silver') return 'Silver';
   if (color === 'lightgold') return 'Light Gold';
@@ -357,12 +404,12 @@ export function formatChassisColorLabel(color?: PhoneChassisColor | string): str
   return 'Orange';
 }
 
-export const BASE_STORAGE_DEVICE_ID = 'base_device_iphone17pro_orange';
+export const BASE_STORAGE_DEVICE_ID = 'base_device_tecno_pop_10';
 
-const BASE_IPHONE_17_PRO_ORANGE_SVG_DATA_URL =
+const BASE_TECNO_POP_10_SVG_DATA_URL =
   'data:image/svg+xml;utf8,' +
   encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f8934e"/><stop offset="100%" stop-color="#c84f18"/></linearGradient></defs><rect width="120" height="120" rx="26" fill="#18181b"/><rect x="34" y="14" width="52" height="92" rx="12" fill="url(#bg)" stroke="#ffb475" stroke-width="2"/><rect x="40" y="20" width="40" height="24" rx="7" fill="#d86120" stroke="#f38f4b" stroke-width="1"/><circle cx="48" cy="27" r="4.5" fill="#111"/><circle cx="48" cy="37" r="4.5" fill="#111"/><circle cx="58" cy="32" r="4.5" fill="#111"/></svg>`
+    `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#273e6b"/><stop offset="100%" stop-color="#111f3d"/></linearGradient></defs><rect width="120" height="120" rx="26" fill="#0f172a"/><rect x="34" y="14" width="52" height="92" rx="11" fill="url(#bg)" stroke="#476399" stroke-width="2"/><rect x="40" y="20" width="11" height="28" rx="5.5" fill="#111827" stroke="#334155" stroke-width="1"/><circle cx="45.5" cy="24.5" r="2.6" fill="#020617"/><circle cx="45.5" cy="31" r="2.6" fill="#020617"/><circle cx="45.5" cy="37.5" r="2.6" fill="#020617"/><circle cx="45.5" cy="43.5" r="1.8" fill="#fef08a"/><circle cx="66" cy="33" r="5" fill="#1e293b" stroke="#64748b" stroke-width="1.2"/></svg>`
   );
 
 export function ensureBaseDeviceInStorage(
@@ -397,20 +444,24 @@ export function ensureBaseDeviceInStorage(
   const baseDevice = {
     id: BASE_STORAGE_DEVICE_ID,
     productId: BASE_STORAGE_DEVICE_ID,
-    name: 'iPhone 17 Pro (Orange)',
+    name: 'Tecno Pop 10',
     category: 'Electronics',
     electronicsSubType: 'device',
     deviceUsability: 'usable',
-    deviceModelType: 'iPhone 17 Pro',
-    deviceColor: 'orange',
-    deviceStorage: '256GB',
+    deviceModelType: 'Android',
+    androidPhoneName: 'Tecno Pop 10',
+    androidCameraType: 'cam6',
+    androidInterfaceType: 'waterdrop',
+    androidBatteryMah: 5000,
+    deviceColor: 'navyblue',
+    deviceStorage: '64GB',
     quantity: 1,
     purchasePrice: 0,
     paidPriceText: 'Base Device',
     purchaseDate: 'Included',
     acquiredTime: 'Base Device',
-    image: BASE_IPHONE_17_PRO_ORANGE_SVG_DATA_URL,
-    img: BASE_IPHONE_17_PRO_ORANGE_SVG_DATA_URL,
+    image: BASE_TECNO_POP_10_SVG_DATA_URL,
+    img: BASE_TECNO_POP_10_SVG_DATA_URL,
     status: 'In Stock',
     hasBeenActivated: true,
     isCurrentDevice: !anyCurrent,
@@ -610,9 +661,11 @@ export function formatShopitOrderLineSummary(items: any[]): string {
         it.category === 'Electronics' &&
         it.electronicsSubType === 'device' &&
         it.deviceUsability === 'usable'
-          ? ` (${it.deviceModelType || 'iPhone 17 Pro'} • ${formatChassisColorLabel(
-              it.deviceColor
-            )} • ${it.deviceStorage || '256GB'})`
+          ? ` (${
+              it.deviceModelType === 'Android'
+                ? it.androidPhoneName || 'Tecno Pop 10'
+                : it.deviceModelType || 'iPhone 17 Pro'
+            } • ${formatChassisColorLabel(it.deviceColor)} • ${it.deviceStorage || '64GB'})`
           : '';
       return `- ${it.name}${spec} × ${qty}`;
     })

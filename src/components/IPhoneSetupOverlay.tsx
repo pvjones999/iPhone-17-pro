@@ -19,7 +19,7 @@ import {
   completeICloudSetupAndActivate,
 } from '../lib/icloudSystem';
 import { formatChassisColorLabel } from '../lib/shopitDb';
-import { formatDeviceModelLabel } from '../lib/hardware';
+import { formatDeviceModelLabel, readAndroidPhoneName, readDeviceModel } from '../lib/hardware';
 import { compressImageFileToDataUrl } from '../lib/facebookDb';
 
 export type IPhoneSetupOverlayMode =
@@ -77,6 +77,26 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const isAndroidTarget = (() => {
+    if (mode.type === 'activate_select_apps' || mode.type === 'activate_loading') {
+      return mode.device.model === 'android';
+    }
+    if (mode.type === 'setup_wizard' && mode.device) {
+      return mode.device.model === 'android';
+    }
+    return readDeviceModel() === 'android';
+  })();
+
+  const targetPhoneName = (() => {
+    if ((mode.type === 'activate_select_apps' || mode.type === 'activate_loading') && mode.device.model === 'android') {
+      return mode.device.androidPhoneName?.trim() || readAndroidPhoneName();
+    }
+    if (mode.type === 'setup_wizard' && mode.device?.model === 'android') {
+      return mode.device.androidPhoneName?.trim() || readAndroidPhoneName();
+    }
+    return isAndroidTarget ? readAndroidPhoneName() : 'iPhone';
+  })();
+
   // Loading progress bar for Reset, Activate iPhone, or iCloud Switching
   useEffect(() => {
     if (
@@ -89,7 +109,11 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
     }
     setProgress(4);
     const totalMs =
-      mode.type === 'reset_loading' || mode.type === 'activate_loading' ? 3200 : 1900;
+      mode.type === 'switching_device'
+        ? 350
+        : mode.type === 'reset_loading' || mode.type === 'activate_loading'
+          ? 2400
+          : 1200;
     const started = Date.now();
     const interval = window.setInterval(() => {
       const elapsed = Date.now() - started;
@@ -113,7 +137,7 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
       setActivateKeptAppIds([]);
     }
     if (mode.type === 'setup_wizard') {
-      setStep('icloud');
+      setStep(isAndroidTarget ? 'email' : 'icloud');
       setIcloudName('');
       setIcloudEmail('');
       setIcloudEmailEdited(false);
@@ -123,7 +147,7 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
       setMailNameEdited(false);
       setErrorMsg(null);
     }
-  }, [mode.type]);
+  }, [mode.type, isAndroidTarget]);
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -165,11 +189,23 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
     setErrorMsg(null);
     const cleanMail = mailEmail.trim();
     if (!cleanMail || !cleanMail.includes('@')) {
-      setErrorMsg('Please enter a valid email address for your Mail app.');
+      setErrorMsg(
+        isAndroidTarget
+          ? 'Please enter a valid @gmail.com email address.'
+          : 'Please enter a valid email address for your Mail app.'
+      );
+      return;
+    }
+    if (isAndroidTarget && !cleanMail.toLowerCase().endsWith('@gmail.com')) {
+      setErrorMsg('Google account requires a @gmail.com email address.');
       return;
     }
     if (!mailNameEdited && !mailName.trim()) {
-      setMailName(icloudName.trim());
+      const handle = cleanMail.split('@')[0]?.replace(/[._-]+/g, ' ').trim() || '';
+      const capitalized = handle
+        ? handle.replace(/\b\w/g, (c) => c.toUpperCase())
+        : '';
+      setMailName(isAndroidTarget ? capitalized : icloudName.trim());
     }
     setStep('email_name');
   };
@@ -187,17 +223,18 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
 
     const isAddICloud = mode.type === 'setup_wizard' && mode.source === 'add_icloud';
     const newDeviceHardware = mode.type === 'setup_wizard' ? mode.device : undefined;
+    const cleanMailEmail = mailEmail.trim();
     const profilePromise = completeICloudSetupAndActivate({
-      icloudName: icloudName.trim(),
-      icloudEmail: icloudEmail.trim(),
-      mailEmail: mailEmail.trim(),
+      icloudName: isAndroidTarget ? cleanMailName : icloudName.trim(),
+      icloudEmail: isAndroidTarget ? cleanMailEmail : icloudEmail.trim(),
+      mailEmail: cleanMailEmail,
       mailName: cleanMailName,
       avatarDataUrl,
       resetAllAppsFirst: isAddICloud,
       newDeviceHardware,
     });
 
-    const totalMs = 2000;
+    const totalMs = 900;
     const started = Date.now();
     const timer = window.setInterval(() => {
       const elapsed = Date.now() - started;
@@ -215,10 +252,11 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
     onCompleteSetup(createdProfile);
   };
 
-  // 0. Activate iPhone — App & Data Selection Interface (triggered when switching to purchased device)
+  // 0. Activate Device — App & Data Selection Interface (triggered when switching to purchased device)
   if (mode.type === 'activate_select_apps') {
     const colorLabel = formatChassisColorLabel(mode.device.color);
-    const modelLabel = formatDeviceModelLabel(mode.device.model);
+    const modelLabel = formatDeviceModelLabel(mode.device.model, mode.device.androidPhoneName);
+    const isAndroidActivate = mode.device.model === 'android';
     const toggleActivateItem = (id: string) => {
       setActivateKeptAppIds((prev) =>
         prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
@@ -239,7 +277,9 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
           >
             <X className="w-4 h-4" /> Cancel
           </button>
-          <h2 className="text-sm font-bold tracking-tight text-zinc-900">Activate iPhone</h2>
+          <h2 className="text-sm font-bold tracking-tight text-zinc-900">
+            Activate {isAndroidActivate ? modelLabel : 'iPhone'}
+          </h2>
           <div className="w-12" />
         </div>
 
@@ -251,7 +291,7 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
               </div>
               <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                  New Purchased Device
+                  {isAndroidActivate ? 'New Android Device' : 'New Purchased Device'}
                 </p>
                 <h3 className="text-[13px] font-extrabold text-white truncate">
                   {modelLabel} · {colorLabel} · {mode.device.storage}
@@ -259,7 +299,9 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
               </div>
             </div>
             <p className="text-[10.5px] text-zinc-300 leading-snug">
-              Select which apps and data to keep and add to this new iPhone. Next, you&apos;ll sign in with an iCloud &amp; Email account.
+              {isAndroidActivate
+                ? `Select which apps and data to keep and add to this new ${modelLabel}. Next, you'll sign in with your Google Email (@gmail.com).`
+                : `Select which apps and data to keep and add to this new iPhone. Next, you'll sign in with an iCloud & Email account.`}
             </p>
             <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/10 text-[10px] text-amber-200 font-medium">
               <ImageIcon className="w-3.5 h-3.5 shrink-0" />
@@ -348,14 +390,14 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
             onClick={() => onConfirmActivateApps?.(activateKeptAppIds, mode.device)}
             className="w-full py-3 rounded-2xl bg-[#007AFF] hover:bg-[#0066D6] text-white text-[13px] font-bold active:scale-[0.99] transition cursor-pointer shadow-sm flex items-center justify-center gap-1.5"
           >
-            Continue Activate iPhone <ChevronRight className="w-4 h-4" />
+            Continue Activate {isAndroidActivate ? modelLabel : 'iPhone'} <ChevronRight className="w-4 h-4" />
           </button>
         </div>
       </div>
     );
   }
 
-  // 1. Apple Boot / Reset / Activate / Switching Loading Screen
+  // 1. Device Boot / Reset / Activate / Switching Loading Screen
   if (
     mode.type === 'reset_loading' ||
     mode.type === 'activate_loading' ||
@@ -366,21 +408,32 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
     const caption =
       mode.type === 'reset_loading'
         ? mode.keptAppIds.length > 0
-          ? `Resetting iPhone (keeping ${mode.keptAppIds.length} selected ${mode.keptAppIds.length === 1 ? 'app' : 'apps'})...`
-          : 'Erasing & Resetting iPhone...'
+          ? `Resetting ${targetPhoneName} (keeping ${mode.keptAppIds.length} selected ${mode.keptAppIds.length === 1 ? 'app' : 'apps'})...`
+          : `Erasing & Resetting ${targetPhoneName}...`
         : mode.type === 'activate_loading'
-          ? `Activating ${formatChassisColorLabel(mode.device.color)} ${formatDeviceModelLabel(mode.device.model)} (${mode.device.storage})...`
+          ? `Activating ${formatChassisColorLabel(mode.device.color)} ${formatDeviceModelLabel(mode.device.model, mode.device.androidPhoneName)} (${mode.device.storage})...`
           : mode.type === 'switching_device'
             ? `Switching to ${mode.targetLabel}...`
             : mode.type === 'switching_icloud'
               ? `Switching to ${mode.targetName}...`
               : mode.type === 'setup_wizard' && mode.source === 'activate_iphone'
-                ? `Finishing ${mode.device ? formatDeviceModelLabel(mode.device.model) : 'iPhone'} Activation...`
-                : 'Starting your iPhone...';
+                ? `Finishing ${mode.device ? formatDeviceModelLabel(mode.device.model, mode.device.androidPhoneName) : targetPhoneName} Activation...`
+                : `Starting your ${targetPhoneName}...`;
 
     return (
       <div className="absolute inset-0 z-[95] bg-black text-white flex flex-col items-center justify-center px-8 select-none">
-        <AppleLogoSvg className="w-16 h-16 text-white mb-10" />
+        {isAndroidTarget ? (
+          <div className="mb-8 flex flex-col items-center gap-2">
+            <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center text-emerald-400 shadow-lg">
+              <Smartphone className="w-8 h-8" />
+            </div>
+            <span className="text-xs font-extrabold tracking-widest uppercase text-emerald-300">
+              Android
+            </span>
+          </div>
+        ) : (
+          <AppleLogoSvg className="w-16 h-16 text-white mb-10" />
+        )}
         <div className="w-48 h-1.5 rounded-full bg-zinc-800 overflow-hidden">
           <div
             className="h-full bg-white rounded-full transition-all duration-100"
@@ -392,14 +445,18 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
     );
   }
 
-  // 2. Post-Reset / Add iCloud / Activate iPhone Setup Assistant Wizard
+  // 2. Post-Reset / Add Account / Activate Device Setup Assistant Wizard
   const canCancel = mode.source === 'add_icloud' && !!onCancelAddICloud;
+  const isFirstWizardStep = isAndroidTarget ? step === 'email' : step === 'icloud';
+  const wizardStepsList = isAndroidTarget
+    ? (['email', 'email_name'] as const)
+    : (['icloud', 'email', 'email_name'] as const);
 
   return (
     <div className="absolute inset-0 z-[95] bg-[#F5F5F7] text-zinc-900 flex flex-col overflow-hidden">
       {/* Top Bar */}
       <div className="pt-12 pb-2 px-4 flex items-center justify-between shrink-0">
-        {step !== 'icloud' ? (
+        {!isFirstWizardStep ? (
           <button
             type="button"
             onClick={() => {
@@ -423,7 +480,7 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
         )}
 
         <div className="flex items-center gap-1.5">
-          {(['icloud', 'email', 'email_name'] as const).map((s) => (
+          {wizardStepsList.map((s) => (
             <span
               key={s}
               className={`h-1.5 rounded-full transition-all ${
@@ -546,16 +603,48 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
                 <Mail className="w-6 h-6" />
               </div>
               <h2 className="text-[20px] font-bold tracking-tight text-zinc-900">
-                Add Email Account
+                {isAndroidTarget
+                  ? mode.source === 'add_icloud'
+                    ? 'Add Google Account'
+                    : 'Add Google Email'
+                  : 'Add Email Account'}
               </h2>
               <p className="text-[11px] text-zinc-500 leading-relaxed">
-                This email address automatically becomes your primary Mail account across this iPhone.
+                {isAndroidTarget
+                  ? `Sign in with a Gmail address (@gmail.com) for this ${targetPhoneName}.`
+                  : 'This email address automatically becomes your primary Mail account across this iPhone.'}
               </p>
             </div>
 
+            {isAndroidTarget && (
+              <div className="flex flex-col items-center gap-1.5">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleAvatarUpload}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="relative w-16 h-16 rounded-full bg-white border-2 border-dashed border-zinc-300 hover:border-[#007AFF] flex items-center justify-center overflow-hidden shadow-xs transition cursor-pointer group"
+                >
+                  {avatarDataUrl ? (
+                    <img src={avatarDataUrl} alt="" className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="flex flex-col items-center text-zinc-400 group-hover:text-[#007AFF]">
+                      <Camera className="w-4 h-4" />
+                      <span className="text-[8px] font-semibold mt-0.5">Photo</span>
+                    </div>
+                  )}
+                </button>
+              </div>
+            )}
+
             <div className="bg-white rounded-2xl border border-zinc-200/80 p-3.5 shadow-xs">
               <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block">
-                Email Address
+                {isAndroidTarget ? 'Gmail Address (@gmail.com)' : 'Email Address'}
               </label>
               <input
                 type="email"
@@ -583,7 +672,7 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
                 Add Email Name
               </h2>
               <p className="text-[11px] text-zinc-500 leading-relaxed">
-                Choose the display name shown on emails and your iPhone profile.
+                Choose the display name shown on emails and your {isAndroidTarget ? targetPhoneName : 'iPhone'} profile.
               </p>
             </div>
 
@@ -614,14 +703,18 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
                   <img src={avatarDataUrl} alt="" className="w-10 h-10 rounded-full object-cover border border-zinc-200 shrink-0" />
                 ) : (
                   <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#007AFF] to-indigo-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
-                    {(icloudName.trim()[0] || 'I').toUpperCase()}
+                    {((isAndroidTarget ? mailName : icloudName).trim()[0] || 'G').toUpperCase()}
                   </div>
                 )}
                 <div className="min-w-0">
-                  <p className="text-[12px] font-bold text-zinc-900 truncate">{icloudName.trim()}</p>
-                  <p className="text-[10px] text-zinc-500 truncate">iCloud: {icloudEmail.trim()}</p>
+                  <p className="text-[12px] font-bold text-zinc-900 truncate">
+                    {isAndroidTarget ? (mailName.trim() || 'Google User') : icloudName.trim()}
+                  </p>
+                  {!isAndroidTarget && (
+                    <p className="text-[10px] text-zinc-500 truncate">iCloud: {icloudEmail.trim()}</p>
+                  )}
                   <p className="text-[10px] text-[#007AFF] font-semibold truncate">
-                    Mail: {mailName.trim() || icloudName.trim()} ({mailEmail.trim()})
+                    {isAndroidTarget ? 'Google' : 'Mail'}: {mailName.trim() || icloudName.trim()} ({mailEmail.trim()})
                   </p>
                 </div>
               </div>
@@ -660,7 +753,7 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
             onClick={handleFinishSetup}
             className="w-full py-3 rounded-2xl bg-[#007AFF] hover:bg-[#0066D6] text-white text-[13px] font-bold flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.99] transition cursor-pointer"
           >
-            <Check className="w-4 h-4" /> Start iPhone
+            <Check className="w-4 h-4" /> Start {isAndroidTarget ? targetPhoneName : 'iPhone'}
           </button>
         )}
       </div>

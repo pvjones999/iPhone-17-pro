@@ -289,6 +289,86 @@ const FRONT_SIDE_FINISH_STYLES: Record<
     flipBtnClass: 'border-zinc-500/50 text-zinc-200',
     flipIconClass: 'text-zinc-400',
   },
+  blue: {
+    ringClass: 'ring-[2px] ring-[#3b82f6]/85',
+    bezelBg:
+      'linear-gradient(90deg, rgba(59, 130, 246, 0.78) 0%, #0f1b38 2.6%, #07080b 6.5%, #07080b 93.5%, #0f1b38 97.4%, rgba(37, 99, 235, 0.78) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.9), inset 2px 0 3px rgba(147, 197, 253, 0.5), inset -2px 0 3px rgba(59, 130, 246, 0.5)',
+    leftBtnGradient: 'from-[#93c5fd] via-[#3b82f6] to-[#1d4ed8]',
+    leftBtnBorder: 'border-blue-300/60',
+    rightBtnGradient: 'from-[#93c5fd] via-[#3b82f6] to-[#1d4ed8]',
+    rightBtnBorder: 'border-blue-300/60',
+    actionBtnGradient: 'from-[#93c5fd] via-[#3b82f6] to-[#1d4ed8]',
+    actionBtnBorder: 'border-blue-300/60',
+    actionAccentBar: 'bg-blue-100/80',
+    flipBtnClass: 'border-blue-400/45 text-blue-100',
+    flipIconClass: 'text-blue-400',
+  },
+  steel: {
+    ringClass: 'ring-[2px] ring-[#94a3b8]/85',
+    bezelBg:
+      'linear-gradient(90deg, rgba(148, 163, 184, 0.78) 0%, #1e293b 2.6%, #08090c 6.5%, #08090c 93.5%, #1e293b 97.4%, rgba(100, 116, 139, 0.78) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.9), inset 2px 0 3px rgba(226, 232, 240, 0.55), inset -2px 0 3px rgba(148, 163, 184, 0.5)',
+    leftBtnGradient: 'from-[#e2e8f0] via-[#64748b] to-[#334155]',
+    leftBtnBorder: 'border-slate-300/55',
+    rightBtnGradient: 'from-[#e2e8f0] via-[#64748b] to-[#334155]',
+    rightBtnBorder: 'border-slate-300/55',
+    actionBtnGradient: 'from-[#e2e8f0] via-[#64748b] to-[#334155]',
+    actionBtnBorder: 'border-slate-300/55',
+    actionAccentBar: 'bg-slate-200/80',
+    flipBtnClass: 'border-slate-400/45 text-slate-100',
+    flipIconClass: 'text-slate-300',
+  },
+  darkred: {
+    ringClass: 'ring-[2px] ring-[#dc2626]/85',
+    bezelBg:
+      'linear-gradient(90deg, rgba(185, 28, 28, 0.78) 0%, #2a0a0a 2.6%, #080708 6.5%, #080708 93.5%, #2a0a0a 97.4%, rgba(153, 27, 27, 0.78) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.92), inset 2px 0 3px rgba(252, 165, 165, 0.42), inset -2px 0 3px rgba(185, 28, 28, 0.42)',
+    leftBtnGradient: 'from-[#f87171] via-[#991b1b] to-[#450a0a]',
+    leftBtnBorder: 'border-red-300/45',
+    rightBtnGradient: 'from-[#f87171] via-[#991b1b] to-[#450a0a]',
+    rightBtnBorder: 'border-red-300/45',
+    actionBtnGradient: 'from-[#f87171] via-[#991b1b] to-[#450a0a]',
+    actionBtnBorder: 'border-red-300/45',
+    actionAccentBar: 'bg-red-200/75',
+    flipBtnClass: 'border-red-400/45 text-red-100',
+    flipIconClass: 'text-red-400',
+  },
+  navyblue: {
+    ringClass: 'ring-[2px] ring-[#3b5998]/85',
+    bezelBg:
+      'linear-gradient(90deg, rgba(59, 89, 152, 0.78) 0%, #0d162c 2.6%, #07080a 6.5%, #07080a 93.5%, #0d162c 97.4%, rgba(30, 50, 92, 0.78) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.92), inset 2px 0 3px rgba(147, 197, 253, 0.36), inset -2px 0 3px rgba(59, 89, 152, 0.36)',
+    leftBtnGradient: 'from-[#60a5fa] via-[#1e325c] to-[#0c1730]',
+    leftBtnBorder: 'border-blue-300/45',
+    rightBtnGradient: 'from-[#60a5fa] via-[#1e325c] to-[#0c1730]',
+    rightBtnBorder: 'border-blue-300/45',
+    actionBtnGradient: 'from-[#60a5fa] via-[#1e325c] to-[#0c1730]',
+    actionBtnBorder: 'border-blue-300/45',
+    actionAccentBar: 'bg-blue-200/70',
+    flipBtnClass: 'border-blue-400/45 text-blue-100',
+    flipIconClass: 'text-blue-400',
+  },
+  ash: {
+    ringClass: 'ring-[2px] ring-[#9ca3af]/85',
+    bezelBg:
+      'linear-gradient(90deg, rgba(156, 163, 175, 0.78) 0%, #1f2937 2.6%, #08090b 6.5%, #08090b 93.5%, #1f2937 97.4%, rgba(107, 114, 128, 0.78) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.88), inset 2px 0 3px rgba(229, 231, 235, 0.58), inset -2px 0 3px rgba(156, 163, 175, 0.5)',
+    leftBtnGradient: 'from-[#e5e7eb] via-[#9ca3af] to-[#4b5563]',
+    leftBtnBorder: 'border-zinc-300/55',
+    rightBtnGradient: 'from-[#e5e7eb] via-[#9ca3af] to-[#4b5563]',
+    rightBtnBorder: 'border-zinc-300/55',
+    actionBtnGradient: 'from-[#e5e7eb] via-[#9ca3af] to-[#4b5563]',
+    actionBtnBorder: 'border-zinc-300/55',
+    actionAccentBar: 'bg-zinc-200/80',
+    flipBtnClass: 'border-zinc-400/45 text-zinc-100',
+    flipIconClass: 'text-zinc-300',
+  },
 };
 
 type PasscodeFormat = '4-digit' | '6-digit' | 'custom-numeric' | 'custom-alphanumeric';
@@ -531,12 +611,14 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
   const [passcodeErrorMsg, setPasscodeErrorMsg] = useState('');
   const [passcodeShakeKey, setPasscodeShakeKey] = useState(0);
 
-  // Timers for hardware Mute and Face ID unlock flow
+  // Timers for hardware Mute and Face ID / Face Unlock flow
   const muteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const faceIdStageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const faceIdUnlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [androidFaceScanning, setAndroidFaceScanning] = useState(false);
 
   const clearFaceIdTimers = () => {
+    setAndroidFaceScanning(false);
     if (faceIdStageTimerRef.current) {
       clearTimeout(faceIdStageTimerRef.current);
       faceIdStageTimerRef.current = null;
@@ -551,11 +633,18 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
     const syncSecurity = () => {
       setSecurityConfig(readSecurityConfig());
     };
+    const syncMute = () => {
+      setIsMuted(localStorage.getItem('ios_is_muted') === 'true');
+    };
     window.addEventListener('ios_security_updated', syncSecurity);
+    window.addEventListener('ios_mute_updated', syncMute);
     window.addEventListener('storage', syncSecurity);
+    window.addEventListener('storage', syncMute);
     return () => {
       window.removeEventListener('ios_security_updated', syncSecurity);
+      window.removeEventListener('ios_mute_updated', syncMute);
       window.removeEventListener('storage', syncSecurity);
+      window.removeEventListener('storage', syncMute);
       clearFaceIdTimers();
       if (muteTimerRef.current) clearTimeout(muteTimerRef.current);
       if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
@@ -708,8 +797,17 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
   const wasInitiallyChargingRef = useRef(battery.isCharging);
   const [hasInteractedCharging, setHasInteractedCharging] = useState(false);
 
-  // Hardware Profile (iPhone 16 / 16 Plus / 16 Pro / 17 Pro / 17 Air), Chassis Color & Action Button Config
-  const { deviceModel, isIPhone17Pro, actionButtonConfig, chassisColor } = useHardwareState();
+  // Hardware Profile (Android / iPhone), Chassis Color & Action Button Config
+  const {
+    deviceModel,
+    isAndroid,
+    isIPhone17Pro,
+    actionButtonConfig,
+    chassisColor,
+    androidPhoneName,
+    androidCameraType,
+    androidInterfaceType,
+  } = useHardwareState();
   const isModernShell = deviceModel !== 'standard';
   const sideFinish = FRONT_SIDE_FINISH_STYLES[chassisColor] || FRONT_SIDE_FINISH_STYLES.orange;
   const [isFlashlightOn, setIsFlashlightOn] = useState<boolean>(
@@ -1188,6 +1286,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
     const nextMuted = !prevMuted;
     setIsMuted(nextMuted);
     localStorage.setItem('ios_is_muted', String(nextMuted));
+    window.dispatchEvent(new CustomEvent('ios_mute_updated', { detail: { isMuted: nextMuted } }));
 
     if (screenMode === 'off') return;
 
@@ -1341,6 +1440,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
       lastMuteClickRef.current = null;
       setIsMuted(recentMute.prevMuted);
       localStorage.setItem('ios_is_muted', String(recentMute.prevMuted));
+      window.dispatchEvent(new CustomEvent('ios_mute_updated', { detail: { isMuted: recentMute.prevMuted } }));
       if (muteTimerRef.current) {
         clearTimeout(muteTimerRef.current);
         muteTimerRef.current = null;
@@ -1409,6 +1509,16 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
   const startFaceIdScanAndUnlock = () => {
     clearFaceIdTimers();
     setShowPasscodeOnLock(false);
+
+    if (isAndroid) {
+      setAndroidFaceScanning(true);
+      faceIdUnlockTimerRef.current = setTimeout(() => {
+        setAndroidFaceScanning(false);
+        completeUnlockToHome();
+      }, 2000);
+      return;
+    }
+
     setIslandState('faceid-scanning');
 
     // After 1-second delay, transition to green circle with white checkmark
@@ -1424,7 +1534,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
 
   const handlePadlockUnlockTrigger = () => {
     if (screenMode !== 'locked') return;
-    if (islandState === 'faceid-scanning' || islandState === 'faceid-success') return;
+    if (androidFaceScanning || islandState === 'faceid-scanning' || islandState === 'faceid-success') return;
 
     pendingActionAppIdRef.current = null;
     const freshConfig = readSecurityConfig();
@@ -1560,41 +1670,43 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                 : undefined
             }
           >
-        {/* Phone Left Hardware Buttons (Mute, Volume Up, Volume Down) */}
+        {/* Phone Left Hardware Buttons (Mute on iPhone only, Volume Up, Volume Down) */}
         <div className="absolute -left-[6px] top-36 flex flex-col gap-3.5 z-20 items-end">
-          {/* Mute Switch */}
-          <button
-            id="hardware_mute_btn"
-            type="button"
-            onPointerDown={() => {
-              isMuteHeldRef.current = true;
-              if (isPowerHeldRef.current && screenMode !== 'off') {
-                comboTriggeredRef.current = true;
-                void executeScreenshot(false);
-              }
-            }}
-            onPointerUp={() => {
-              isMuteHeldRef.current = false;
-            }}
-            onPointerLeave={() => {
-              isMuteHeldRef.current = false;
-            }}
-            onPointerCancel={() => {
-              isMuteHeldRef.current = false;
-            }}
-            onClick={handleMuteButtonPress}
-            aria-label={isMuted ? 'Mute button (Silent active, press for Ring)' : 'Mute button (Ring active, press for Silent)'}
-            title={isMuted ? 'Press to Ring (or press with Power for Screenshot)' : 'Press for Silent (or press with Power for Screenshot)'}
-            className="group relative flex items-center justify-end py-1 pl-3 pr-0 -ml-3 cursor-pointer focus:outline-none"
-          >
-            <span
-              className={`w-[6px] h-[30px] rounded-l-[4px] border-y border-l ${sideFinish.leftBtnBorder} shadow-[-2px_0_6px_rgba(0,0,0,0.75)] transition-transform duration-100 group-active:translate-x-[1.5px] flex items-center justify-center ${
-                isMuted
-                  ? 'bg-gradient-to-r from-rose-500/85 via-zinc-600 to-zinc-800'
-                  : `bg-gradient-to-r ${sideFinish.leftBtnGradient}`
-              }`}
-            />
-          </button>
+          {/* Mute Switch (iPhone only — Android puts Mute in Settings & Control Center) */}
+          {!isAndroid && (
+            <button
+              id="hardware_mute_btn"
+              type="button"
+              onPointerDown={() => {
+                isMuteHeldRef.current = true;
+                if (isPowerHeldRef.current && screenMode !== 'off') {
+                  comboTriggeredRef.current = true;
+                  void executeScreenshot(false);
+                }
+              }}
+              onPointerUp={() => {
+                isMuteHeldRef.current = false;
+              }}
+              onPointerLeave={() => {
+                isMuteHeldRef.current = false;
+              }}
+              onPointerCancel={() => {
+                isMuteHeldRef.current = false;
+              }}
+              onClick={handleMuteButtonPress}
+              aria-label={isMuted ? 'Mute button (Silent active, press for Ring)' : 'Mute button (Ring active, press for Silent)'}
+              title={isMuted ? 'Press to Ring (or press with Power for Screenshot)' : 'Press for Silent (or press with Power for Screenshot)'}
+              className="group relative flex items-center justify-end py-1 pl-3 pr-0 -ml-3 cursor-pointer focus:outline-none"
+            >
+              <span
+                className={`w-[6px] h-[30px] rounded-l-[4px] border-y border-l ${sideFinish.leftBtnBorder} shadow-[-2px_0_6px_rgba(0,0,0,0.75)] transition-transform duration-100 group-active:translate-x-[1.5px] flex items-center justify-center ${
+                  isMuted
+                    ? 'bg-gradient-to-r from-rose-500/85 via-zinc-600 to-zinc-800'
+                    : `bg-gradient-to-r ${sideFinish.leftBtnGradient}`
+                }`}
+              />
+            </button>
+          )}
 
           {/* Volume Up */}
           <button
@@ -1672,7 +1784,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
             />
           </button>
 
-          {isModernShell && (
+          {isModernShell && !isAndroid && (
             <button
               id="hardware_action_btn"
               type="button"
@@ -1688,32 +1800,63 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
           )}
         </div>
 
-        {/* Main Bezel Body — outer edges subtly reflect the phone back color on the sides */}
+        {/* Main Bezel Body — outer edges subtly reflect the phone back color on the sides (Android uses big outer bezels) */}
         <div
           id="iphone17_bezel"
           className={`relative transition-all duration-300 flex flex-col overflow-hidden ${sideFinish.ringClass} ${
-            isModernShell
-              ? 'w-[413px] h-[872px] rounded-[62px] p-[5px]'
-              : 'w-[390px] h-[844px] rounded-[60px] p-[5px]'
+            isAndroid
+              ? 'w-[413px] h-[872px] rounded-[46px] px-[10px] pt-[16px] pb-[20px]'
+              : isModernShell
+                ? 'w-[413px] h-[872px] rounded-[62px] p-[5px]'
+                : 'w-[390px] h-[844px] rounded-[60px] p-[5px]'
           }`}
           style={{
             boxSizing: 'border-box',
-            background: sideFinish.bezelBg,
+            background: isAndroid ? '#060709' : sideFinish.bezelBg,
             boxShadow: sideFinish.bezelShadow,
           }}
         >
-          {/* Screen Content Capsule — concentric border-radius & overflow clipping without mask/3D layers blocking touch scroll */}
+          {/* Screen Content Capsule — concentric border-radius & overflow clipping */}
           <div
             ref={screenContainerRef}
             id="iphone17_screen"
             className={`relative w-full h-full overflow-hidden flex flex-col select-none ${
-              isModernShell ? 'rounded-[57px]' : 'rounded-[55px]'
+              isAndroid ? 'rounded-[34px]' : isModernShell ? 'rounded-[57px]' : 'rounded-[55px]'
             }`}
             style={{
               ...getWallpaperStyle(wallpaper),
               transition: 'background 0.5s ease-in-out',
             }}
           >
+            {/* Android Front Camera Cutout (Waterdrop V-Notch OR Center Punch-Hole) */}
+            {isAndroid && (
+              androidInterfaceType === 'punchhole' ? (
+                <div
+                  id="android_punchhole_cutout"
+                  className="pointer-events-none absolute top-[11px] left-1/2 -translate-x-1/2 z-[125] w-[18px] h-[18px] rounded-full bg-[#050608] border border-white/10 flex items-center justify-center shadow-[0_2px_6px_rgba(0,0,0,0.75)]"
+                >
+                  <div
+                    className="w-[9px] h-[9px] rounded-full flex items-center justify-center"
+                    style={{ background: 'radial-gradient(circle at 38% 35%, #253d73 0%, #090e1c 65%, #020305 100%)' }}
+                  >
+                    <div className="w-[3px] h-[3px] rounded-full bg-sky-300/45 -translate-x-[1px] -translate-y-[1px]" />
+                  </div>
+                </div>
+              ) : (
+                <div
+                  id="android_waterdrop_cutout"
+                  className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 z-[125] w-[54px] h-[28px] bg-[#060709] rounded-b-[24px] flex flex-col items-center justify-end pb-[4px] shadow-[0_2px_8px_rgba(0,0,0,0.55)]"
+                >
+                  <div className="w-6 h-[2px] rounded-full bg-zinc-800/80 mb-[3px]" />
+                  <div
+                    className="w-[12px] h-[12px] rounded-full flex items-center justify-center border border-white/10"
+                    style={{ background: 'radial-gradient(circle at 38% 35%, #253d73 0%, #090e1c 65%, #020305 100%)' }}
+                  >
+                    <div className="w-[3px] h-[3px] rounded-full bg-sky-300/45 -translate-x-[1px] -translate-y-[1px]" />
+                  </div>
+                </div>
+              )
+            )}
             {/* Dedicated full-bleed Home Screen wallpaper layer */}
             {activeApp === null && screenMode === 'unlocked' && (
               <div
@@ -1741,7 +1884,9 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
 
               return (
                 <div
-                  className={`absolute top-[15px] inset-x-0 h-[34px] px-7 flex justify-between items-center z-[124] bg-transparent ${statusBarColorClass} font-sans text-[11px] select-none pointer-events-none`}
+                  className={`absolute ${
+                    isAndroid ? 'top-[8px] px-5' : 'top-[15px] px-7'
+                  } inset-x-0 h-[34px] flex justify-between items-center z-[124] bg-transparent ${statusBarColorClass} font-sans text-[11px] select-none pointer-events-none`}
                 >
                   {/* Top-Left Time Trigger Zone (Tap or Swipe Down to open Control Center on Lock Screen or Unlocked) */}
                   <button
@@ -1957,8 +2102,8 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
               )}
             </AnimatePresence>
 
-            {/* Dynamic Island Container dead-centered at the top (single persistent capsule for silky Apple morph transitions) */}
-            {screenMode !== 'off' && (
+            {/* Dynamic Island Container dead-centered at the top (iPhone only — Android uses normal pop-up notifications) */}
+            {!isAndroid && screenMode !== 'off' && (
               <div
                 id="dynamic_island_container"
                 className="absolute top-[15px] left-1/2 -translate-x-1/2 flex items-start justify-center z-[125] pointer-events-none"
@@ -2387,6 +2532,87 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
               </div>
             )}
 
+            {/* Android Pop-up Notifications & Transient System Toasts (replaces Dynamic Island on Android) */}
+            {isAndroid && screenMode !== 'off' && (
+              <AnimatePresence>
+                {screenMode === 'unlocked' && activeIslandNotif ? (() => {
+                  const nt = getNotificationType(activeIslandNotif.title);
+                  return (
+                    <motion.div
+                      id="android_popup_notification"
+                      key={activeIslandNotif.id}
+                      initial={{ opacity: 0, y: -28, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -28, scale: 0.96 }}
+                      transition={{ duration: 0.28, ease: IOS_GPU_EASE }}
+                      onClick={() => dismissIslandNotification()}
+                      className="absolute top-[44px] inset-x-3 z-[126] rounded-2xl bg-zinc-900/95 backdrop-blur-xl border border-white/15 px-3.5 py-2.5 flex items-center gap-3 shadow-[0_14px_32px_rgba(0,0,0,0.55)] cursor-pointer text-white"
+                    >
+                      <div className={`w-9 h-9 rounded-full font-black flex items-center justify-center text-xs shrink-0 shadow-sm font-sans ${nt.circleClass}`}>
+                        {nt.symbol}
+                      </div>
+                      <div className="min-w-0 flex-1 text-left">
+                        <p className="text-[10px] font-extrabold uppercase tracking-wider leading-none truncate" style={{ color: nt.color }}>
+                          {nt.appName}
+                        </p>
+                        <p className="text-[11.5px] font-medium text-white/95 line-clamp-2 mt-1 leading-snug">
+                          {activeIslandNotif.body}
+                        </p>
+                      </div>
+                    </motion.div>
+                  );
+                })() : (isScreenRecording ||
+                  islandState === 'expanded-silent' ||
+                  islandState === 'expanded-ring' ||
+                  islandState === 'expanded-charging' ||
+                  islandState === 'expanded-screenshot' ||
+                  islandState === 'expanded-flashlight') ? (
+                  <motion.div
+                    id="android_system_toast"
+                    key={isScreenRecording ? 'rec' : islandState}
+                    initial={{ opacity: 0, y: -16 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -16 }}
+                    transition={{ duration: 0.22, ease: IOS_GPU_EASE }}
+                    onClick={() => {
+                      if (isScreenRecording) stopScreenRecording();
+                    }}
+                    className="absolute top-[44px] left-1/2 -translate-x-1/2 z-[126] rounded-full bg-zinc-900/95 border border-white/15 backdrop-blur-xl px-4 py-1.5 flex items-center gap-2 text-white text-[11px] font-semibold shadow-xl cursor-pointer whitespace-nowrap"
+                  >
+                    {isScreenRecording ? (
+                      <>
+                        <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
+                        <span className="text-rose-400 font-bold">REC {formatRecDuration(recordingSeconds)}</span>
+                        <span className="text-white/60 text-[10px]">· Tap to stop</span>
+                      </>
+                    ) : islandState === 'expanded-silent' ? (
+                      <>
+                        <BellOff className="w-3.5 h-3.5 text-rose-400" />
+                        <span>Silent Mode On</span>
+                      </>
+                    ) : islandState === 'expanded-ring' ? (
+                      <>
+                        <Bell className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Ring Mode Active</span>
+                      </>
+                    ) : islandState === 'expanded-charging' ? (
+                      <>
+                        <Zap className="w-3.5 h-3.5 text-emerald-400 fill-emerald-400" />
+                        <span>Charging · {battery.batteryLevel}%</span>
+                      </>
+                    ) : islandState === 'expanded-flashlight' ? (
+                      <>
+                        <Flashlight className="w-3.5 h-3.5 text-amber-300" />
+                        <span>{isFlashlightOn ? 'Flashlight On' : 'Flashlight Off'}</span>
+                      </>
+                    ) : (
+                      <span>Screenshot Saved</span>
+                    )}
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
+            )}
+
             {/* Core Embedded Operating System Screen Area */}
             <div className="flex-1 min-h-0 w-full h-full relative z-10 overflow-hidden rounded-[inherit] flex flex-col justify-between" id="active_app_viewport">
               {children}
@@ -2629,7 +2855,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                             }}
                             className="text-xs font-semibold text-white/90 hover:text-white py-2 px-3 cursor-pointer"
                           >
-                            Use Face ID
+                            {isAndroid ? 'Use Face Unlock' : 'Use Face ID'}
                           </button>
                         ) : (
                           <button
@@ -2647,6 +2873,48 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                     </div>
                   ) : (
                     <>
+                      {/* Android Top-Center Face Unlock Icon (Image 5 layout: [ • • ] tapped -> 2s scan -> swipe up unlock) */}
+                      {isAndroid && (
+                        <div className="relative z-10 flex flex-col items-center pt-1 pb-0.5 shrink-0">
+                          <button
+                            id="android_face_unlock_btn"
+                            type="button"
+                            onClick={handlePadlockUnlockTrigger}
+                            aria-label="Face Unlock"
+                            title="Tap Face Unlock to scan and unlock"
+                            className={`flex flex-col items-center gap-1 px-4 py-1.5 rounded-2xl cursor-pointer transition active:scale-95 focus:outline-none ${
+                              androidFaceScanning ? 'bg-white/15 ring-1 ring-emerald-400/70' : 'hover:bg-white/10'
+                            }`}
+                          >
+                            <motion.div
+                              animate={androidFaceScanning ? { scale: [1, 1.12, 1], opacity: [0.85, 1, 0.85] } : undefined}
+                              transition={androidFaceScanning ? { duration: 0.7, repeat: Infinity } : undefined}
+                              className={androidFaceScanning ? 'text-emerald-300' : 'text-white/90'}
+                            >
+                              <svg
+                                viewBox="0 0 36 28"
+                                className="w-7 h-5.5"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.4"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <path d="M7 4H4a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h3" />
+                                <path d="M29 4h3a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2h-3" />
+                                <circle cx="13" cy="14" r="1.5" fill="currentColor" stroke="none" />
+                                <circle cx="23" cy="14" r="1.5" fill="currentColor" stroke="none" />
+                              </svg>
+                            </motion.div>
+                            {androidFaceScanning && (
+                              <span className="text-[10px] font-semibold tracking-wide text-emerald-300">
+                                Scanning face...
+                              </span>
+                            )}
+                          </button>
+                        </div>
+                      )}
+
                       {/* Isolated Lock Screen Clock & Date Header */}
                       <LockScreenClockAndDate />
 
@@ -2809,9 +3077,15 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                             className="flex flex-col items-center gap-1.5 cursor-pointer group"
                           >
                             <span className="text-[11px] font-medium text-white/80 group-hover:text-white transition">
-                              {securityConfig.faceId
-                                ? 'Tap padlock to unlock with Face ID'
-                                : 'Tap to unlock'}
+                              {isAndroid
+                                ? androidFaceScanning
+                                  ? 'Unlocking...'
+                                  : securityConfig.faceId
+                                    ? 'Tap Face Unlock icon above to unlock'
+                                    : 'Tap to unlock'
+                                : securityConfig.faceId
+                                  ? 'Tap padlock to unlock with Face ID'
+                                  : 'Tap to unlock'}
                             </span>
                             <div className="w-32 h-1.5 bg-white/90 rounded-full shadow" />
                           </button>
@@ -2995,6 +3269,8 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
               deviceModel={deviceModel}
               chassisColor={chassisColor}
               isFlashlightOn={isFlashlightOn}
+              androidPhoneName={androidPhoneName}
+              androidCameraType={androidCameraType}
               onFlipToFront={() => {
                 setUse3DFlipStage(true);
                 setIsShowingBack(false);

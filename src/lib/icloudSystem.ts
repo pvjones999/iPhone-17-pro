@@ -20,6 +20,13 @@ import {
   saveShopitProductsToIDB,
 } from './shopitDb';
 import {
+  ANDROID_SPECS_UPDATED_EVENT,
+  AndroidCameraType,
+  AndroidInterfaceType,
+  DEFAULT_ANDROID_BATTERY_MAH,
+  DEFAULT_ANDROID_CAMERA_TYPE,
+  DEFAULT_ANDROID_INTERFACE_TYPE,
+  DEFAULT_ANDROID_PHONE_NAME,
   DEVICE_MODEL_UPDATED_EVENT,
   DEVICE_NAME_CUSTOM_KEY,
   DEVICE_NAME_STORAGE_KEY,
@@ -32,9 +39,16 @@ import {
   formatDefaultDeviceName,
   getColorsForDeviceModel,
   isDeviceNameCustomized,
+  isValidAndroidCameraType,
+  isValidAndroidInterfaceType,
+  readAndroidPhoneName,
   readDeviceModel,
   readDeviceStorage,
   readPhoneChassisColor,
+  setAndroidBatteryMah,
+  setAndroidCameraType,
+  setAndroidInterfaceType,
+  setAndroidPhoneName,
   setDeviceModel,
   setDeviceName,
   setDeviceStorage,
@@ -400,11 +414,12 @@ export function ensureInitialICloudAccount(): ICloudAccountProfile {
   const fullName = `${fn} ${ln}`.trim() || 'Edward Azubuike';
   const mailEmail = (localStorage.getItem('mail_user_email') || 'princeetim37@gmail.com').trim();
   const mailName = (localStorage.getItem('mail_user_name') || fullName).trim();
+  const isAndroidInitial = readDeviceModel() === 'android';
   const icloudHandle = (fn || 'user').toLowerCase().replace(/[^a-z0-9]/g, '') || 'user';
   const initial: ICloudAccountProfile = {
     id: `icloud_primary_${Date.now()}`,
     icloudName: fullName,
-    icloudEmail: `${icloudHandle}@icloud.com`,
+    icloudEmail: isAndroidInitial ? mailEmail : `${icloudHandle}@icloud.com`,
     mailEmail,
     mailName,
     hasAvatar: false,
@@ -851,18 +866,27 @@ export async function saveCurrentICloudSnapshot(): Promise<void> {
   const shopitProducts = await readShopitProductsFromIDB();
   const polancoVehicleImages: Record<string, string[]> = {};
   const inv = readPolancoInventory();
-  for (const v of inv) {
-    const imgs = await loadVehicleImagesFromDB(v.id, v.imageIds);
-    if (imgs.length > 0) polancoVehicleImages[v.id] = imgs;
-  }
   const garage = readUserGarage();
-  for (const g of garage) {
-    const vid = g.id;
-    if (!polancoVehicleImages[vid]) {
-      const imgs = await loadVehicleImagesFromDB(vid, g.imageIds);
-      if (imgs.length > 0) polancoVehicleImages[vid] = imgs;
+  const imageTargets: Array<{ id: string; imageIds?: string[] }> = [];
+  const seenImageIds = new Set<string>();
+  for (const v of inv) {
+    if (!seenImageIds.has(v.id)) {
+      seenImageIds.add(v.id);
+      imageTargets.push({ id: v.id, imageIds: v.imageIds });
     }
   }
+  for (const g of garage) {
+    if (!seenImageIds.has(g.id)) {
+      seenImageIds.add(g.id);
+      imageTargets.push({ id: g.id, imageIds: g.imageIds });
+    }
+  }
+  await Promise.all(
+    imageTargets.map(async (target) => {
+      const imgs = await loadVehicleImagesFromDB(target.id, target.imageIds);
+      if (imgs.length > 0) polancoVehicleImages[target.id] = imgs;
+    })
+  );
 
   const uploadedPhotos =
     (await getHeavyItem<{ id: string; name: string; dataUrl: string; addedAt: string }[]>('ios_uploaded_photos')) || undefined;
@@ -882,6 +906,74 @@ export async function saveCurrentICloudSnapshot(): Promise<void> {
   };
 
   await setHeavyItem(`icloud_snapshot_${active.id}`, snapshot);
+}
+
+/**
+ * Identifies Apple-branded system welcome emails that must not appear on Android devices.
+ */
+export function isAppleWelcomeEmail(mail: {
+  sender?: string;
+  subject?: string;
+  body?: string;
+}): boolean {
+  const sender = (mail.sender || '').trim().toLowerCase();
+  const subject = (mail.subject || '').trim().toLowerCase();
+  if (sender === 'apple icloud' || sender === 'apple newsroom') return true;
+  if (subject.startsWith('welcome to icloud')) return true;
+  if (subject.startsWith('welcome to your iphone')) return true;
+  return false;
+}
+
+export function buildAndroidGmailWelcomeEmail(params: {
+  name?: string;
+  email?: string;
+  phoneLabel?: string;
+  timestamp?: number;
+}) {
+  const ts = params.timestamp ?? Date.now();
+  const cleanName = (params.name || '').trim() || 'User';
+  const cleanEmail = (params.email || '').trim() || 'user@gmail.com';
+  const phoneLabel = (params.phoneLabel || '').trim() || readAndroidPhoneName();
+  return {
+    id: `mail_welcome_gmail_${ts}`,
+    sender: 'Gmail',
+    subject: `Welcome to Gmail, ${cleanName}`,
+    preview: `Your ${phoneLabel} is now configured with ${cleanEmail}.`,
+    body: `Hi ${cleanName},\n\nWelcome to Gmail! Your Google Account (${cleanEmail}) is now active on your ${phoneLabel}.\n\nYou can add or switch Google accounts anytime in Settings or sync Shopit and Polanco Motors catalogs from Play Store > Updates.\n\nGmail Team`,
+    time: 'Just now',
+    read: false,
+  };
+}
+
+/**
+ * Removes Apple/iCloud welcome messages on Android and ensures a Welcome to Gmail email is present.
+ */
+export function sanitizeMailsForDevice<T extends { id: string; sender?: string; subject?: string; body?: string }>(
+  mails: T[],
+  isAndroidDevice: boolean,
+  opts?: { name?: string; email?: string; phoneLabel?: string; forceSeed?: boolean }
+): { mails: T[]; changed: boolean } {
+  if (!isAndroidDevice) return { mails, changed: false };
+  const safeList = Array.isArray(mails) ? mails : [];
+  const filtered = safeList.filter((m) => !isAppleWelcomeEmail(m));
+  const removedApple = filtered.length !== safeList.length;
+  const hasGmailWelcome = filtered.some(
+    (m) =>
+      (m.subject || '').toLowerCase().includes('welcome to gmail') ||
+      ((m.sender || '').toLowerCase() === 'google' && (m.subject || '').toLowerCase().includes('welcome to'))
+  );
+
+  if (!hasGmailWelcome && (removedApple || filtered.length === 0 || opts?.forceSeed)) {
+    const active = getActiveICloudAccount();
+    const welcome = buildAndroidGmailWelcomeEmail({
+      name: opts?.name || active.mailName || active.icloudName,
+      email: opts?.email || active.mailEmail || active.icloudEmail,
+      phoneLabel: opts?.phoneLabel || readAndroidPhoneName(),
+    }) as unknown as T;
+    return { mails: [welcome, ...filtered], changed: true };
+  }
+
+  return { mails: filtered, changed: removedApple };
 }
 
 function keyMatchesAppGroup(key: string, group: ResettableAppGroup): boolean {
@@ -941,7 +1033,7 @@ export async function executeSelectiveDeviceReset(
 }
 
 export interface ActivateNewDeviceHardwareConfig {
-  model: 'iPhone16' | 'iPhone16Plus' | 'iPhone16Pro' | 'iPhone17Pro' | 'iPhone17Air';
+  model: DeviceModel;
   color: PhoneChassisColor;
   storage: DeviceStorageCapacity;
   sourceStorageItemId?: string;
@@ -949,6 +1041,10 @@ export interface ActivateNewDeviceHardwareConfig {
   presetNewWallpaper?: string | null;
   preservedPhysicalDevices?: any[];
   outgoingAccountId?: string | null;
+  androidPhoneName?: string;
+  androidCameraType?: AndroidCameraType;
+  androidInterfaceType?: AndroidInterfaceType;
+  androidBatteryMah?: number;
 }
 
 function mergePhysicalDevicesIntoStorage(
@@ -1039,12 +1135,20 @@ export async function completeICloudSetupAndActivate(params: {
   }
 
   const now = Date.now();
-  const cleanICloudName = params.icloudName.trim() || params.mailName.trim() || 'iPhone User';
-  const cleanMailEmail = params.mailEmail.trim() || 'user@icloud.com';
+  const targetModel: DeviceModel = params.newDeviceHardware?.model ?? readDeviceModel();
+  const isAndroidDevice = targetModel === 'android';
+  const cleanMailEmail =
+    params.mailEmail.trim() ||
+    (isAndroidDevice ? 'user@gmail.com' : 'user@icloud.com');
+  const emailHandleName = cleanMailEmail.split('@')[0]?.replace(/[._-]+/g, ' ') || 'User';
+  const cleanICloudName =
+    params.icloudName.trim() || params.mailName.trim() || (isAndroidDevice ? emailHandleName : 'iPhone User');
   const cleanMailName = params.mailName.trim() || cleanICloudName;
   const cleanICloudEmail =
     params.icloudEmail.trim() ||
-    `${cleanICloudName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'user'}@icloud.com`;
+    (isAndroidDevice
+      ? cleanMailEmail
+      : `${cleanICloudName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'user'}@icloud.com`);
 
   const newProfile: ICloudAccountProfile = {
     id: `icloud_${now}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1065,14 +1169,33 @@ export async function completeICloudSetupAndActivate(params: {
     await setHeavyItem(`icloud_avatar_${newProfile.id}`, params.avatarDataUrl);
   }
 
-  // Apply purchased device hardware specs if activating a purchased iPhone
+  // Apply purchased device hardware specs if activating a purchased device
   if (params.newDeviceHardware) {
     const hw = params.newDeviceHardware;
     setDeviceModel(hw.model);
     setPhoneChassisColor(hw.color);
     setDeviceStorage(hw.storage);
+    if (hw.model === 'android') {
+      const nextPhoneName = hw.androidPhoneName?.trim() || DEFAULT_ANDROID_PHONE_NAME;
+      setAndroidPhoneName(nextPhoneName);
+      setAndroidCameraType(
+        isValidAndroidCameraType(hw.androidCameraType)
+          ? hw.androidCameraType
+          : DEFAULT_ANDROID_CAMERA_TYPE
+      );
+      setAndroidInterfaceType(
+        isValidAndroidInterfaceType(hw.androidInterfaceType)
+          ? hw.androidInterfaceType
+          : DEFAULT_ANDROID_INTERFACE_TYPE
+      );
+      setAndroidBatteryMah(
+        hw.androidBatteryMah && hw.androidBatteryMah >= 1000
+          ? hw.androidBatteryMah
+          : DEFAULT_ANDROID_BATTERY_MAH
+      );
+    }
 
-    // Always force a fresh, distinct wallpaper for a newly activated iPhone
+    // Always force a fresh, distinct wallpaper for a newly activated phone
     const freshWallpaper =
       hw.presetNewWallpaper && hw.presetNewWallpaper.trim().length > 0
         ? hw.presetNewWallpaper
@@ -1106,12 +1229,38 @@ export async function completeICloudSetupAndActivate(params: {
   });
 
   if (params.newDeviceHardware) {
-    const { firstName } = splitFullName(newProfile.icloudName || newProfile.mailName);
-    setDeviceName(formatDefaultDeviceName(firstName, params.newDeviceHardware.model), false);
+    if (params.newDeviceHardware.model === 'android') {
+      const nextPhoneName =
+        params.newDeviceHardware.androidPhoneName?.trim() || readAndroidPhoneName();
+      setDeviceName(nextPhoneName, false);
+    } else {
+      const { firstName } = splitFullName(newProfile.icloudName || newProfile.mailName);
+      setDeviceName(formatDefaultDeviceName(firstName, params.newDeviceHardware.model), false);
+    }
   }
 
-  // If Mail inbox is empty/reset, seed a clean welcome email addressed to the new Email Account
-  if (!localStorage.getItem('ios_mails')) {
+  // Seed welcome email appropriate for platform (always sanitize out Apple welcome emails on Android)
+  const activePhoneLabel = isAndroidDevice
+    ? params.newDeviceHardware?.androidPhoneName?.trim() || readAndroidPhoneName()
+    : 'iPhone';
+  const existingMailsRaw = localStorage.getItem('ios_mails');
+  if (isAndroidDevice) {
+    let parsedMails: any[] = [];
+    if (existingMailsRaw) {
+      try {
+        parsedMails = JSON.parse(existingMailsRaw);
+      } catch {
+        parsedMails = [];
+      }
+    }
+    const { mails: nextMails } = sanitizeMailsForDevice(parsedMails, true, {
+      name: cleanMailName,
+      email: cleanMailEmail,
+      phoneLabel: activePhoneLabel,
+      forceSeed: true,
+    });
+    localStorage.setItem('ios_mails', JSON.stringify(nextMails));
+  } else if (!existingMailsRaw) {
     const welcomeMails = [
       {
         id: `mail_welcome_${now}`,
@@ -1126,14 +1275,14 @@ export async function completeICloudSetupAndActivate(params: {
     localStorage.setItem('ios_mails', JSON.stringify(welcomeMails));
   }
 
-  await saveCurrentICloudSnapshot();
+  void saveCurrentICloudSnapshot().catch(() => {});
   window.dispatchEvent(new Event(ICLOUD_UPDATED_EVENT));
   return newProfile;
 }
 
 /**
  * Switches cleanly from the current active device to an already-activated device in Storage:
- * behaves like switching to that phone's bound iCloud profile + data snapshot while applying
+ * behaves like switching to that phone's bound account profile + data snapshot while applying
  * that phone's hardware model, color, and storage build.
  */
 export async function switchToActivatedStorageDevice(
@@ -1178,28 +1327,68 @@ export async function switchToActivatedStorageDevice(
     currentAccountId
   );
   writeStorageInventorySynced(mergedInv);
-  await setHeavyItem('storage_inventory', mergedInv).catch(() => {});
+  void setHeavyItem('storage_inventory', mergedInv).catch(() => {});
 
   const nextModel = toDeviceModel(targetItem.deviceModelType);
   const allowedModelColors = getColorsForDeviceModel(nextModel);
   const nextColor: PhoneChassisColor =
-    targetItem.deviceColor || allowedModelColors[0]?.id || 'orange';
-  const nextStorage: DeviceStorageCapacity = targetItem.deviceStorage || '256GB';
+    targetItem.deviceColor ||
+    allowedModelColors[0]?.id ||
+    (nextModel === 'android' ? 'navyblue' : 'orange');
+  const nextStorage: DeviceStorageCapacity =
+    targetItem.deviceStorage || (nextModel === 'android' ? '64GB' : '256GB');
 
   setDeviceModel(nextModel);
   setPhoneChassisColor(nextColor);
   setDeviceStorage(nextStorage);
 
-  if (!isDeviceNameCustomized() && activeProfile) {
+  if (nextModel === 'android') {
+    const nextPhoneName =
+      typeof targetItem.androidPhoneName === 'string' && targetItem.androidPhoneName.trim()
+        ? targetItem.androidPhoneName.trim()
+        : DEFAULT_ANDROID_PHONE_NAME;
+    setAndroidPhoneName(nextPhoneName);
+    setAndroidCameraType(
+      isValidAndroidCameraType(targetItem.androidCameraType)
+        ? targetItem.androidCameraType
+        : DEFAULT_ANDROID_CAMERA_TYPE
+    );
+    setAndroidInterfaceType(
+      isValidAndroidInterfaceType(targetItem.androidInterfaceType)
+        ? targetItem.androidInterfaceType
+        : DEFAULT_ANDROID_INTERFACE_TYPE
+    );
+    setAndroidBatteryMah(
+      targetItem.androidBatteryMah && Number(targetItem.androidBatteryMah) >= 1000
+        ? Number(targetItem.androidBatteryMah)
+        : DEFAULT_ANDROID_BATTERY_MAH
+    );
+    setDeviceName(nextPhoneName, false);
+
+    // Strip any Apple welcome mails and ensure Welcome to Gmail exists on Android
+    try {
+      const rawMails = localStorage.getItem('ios_mails');
+      const parsedMails = rawMails ? JSON.parse(rawMails) : [];
+      const { mails: nextMails, changed } = sanitizeMailsForDevice(parsedMails, true, {
+        name: activeProfile?.mailName || activeProfile?.icloudName,
+        email: activeProfile?.mailEmail || activeProfile?.icloudEmail,
+        phoneLabel: nextPhoneName,
+      });
+      if (changed) {
+        localStorage.setItem('ios_mails', JSON.stringify(nextMails));
+      }
+    } catch {
+      // ignore
+    }
+  } else if (!isDeviceNameCustomized() && activeProfile) {
     const { firstName } = splitFullName(activeProfile.icloudName || activeProfile.mailName);
     setDeviceName(formatDefaultDeviceName(firstName, nextModel), false);
   }
 
-  await saveCurrentICloudSnapshot();
-
   window.dispatchEvent(new CustomEvent(DEVICE_MODEL_UPDATED_EVENT, { detail: { model: nextModel } }));
   window.dispatchEvent(new CustomEvent(PHONE_CHASSIS_COLOR_UPDATED_EVENT, { detail: { color: nextColor } }));
   window.dispatchEvent(new CustomEvent(DEVICE_STORAGE_UPDATED_EVENT, { detail: { storage: nextStorage } }));
+  window.dispatchEvent(new Event(ANDROID_SPECS_UPDATED_EVENT));
   window.dispatchEvent(new Event('storage_inventory_updated'));
   window.dispatchEvent(new Event(ICLOUD_UPDATED_EVENT));
 

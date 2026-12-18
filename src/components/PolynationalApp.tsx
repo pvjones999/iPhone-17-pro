@@ -2036,15 +2036,21 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
             <div className="bg-[#121A3A] p-3 rounded-2xl border border-white/5 space-y-2">
               <span className="text-[8px] font-bold uppercase text-slate-550 font-mono">Order Contents</span>
               <div className="space-y-1.5 max-h-[140px] overflow-y-auto divide-y divide-white/5">
-                {pendingPayment.items?.map((it: any) => (
-                  <div key={it.id} className="flex justify-between text-[10px] py-1 text-left">
-                    <div className="min-w-0 flex-1 pr-2">
-                      <p className="font-bold text-slate-200 truncate">{it.name}</p>
-                      <p className="text-[8.5px] text-slate-405">{it.category} &times; {it.quantity}</p>
+                {pendingPayment.items?.map((it: any) => {
+                  const usdUnit = it.usdPrice !== undefined ? Number(it.usdPrice) : Number(it.price || 0);
+                  const qty = it.quantity ?? it.qty ?? 1;
+                  return (
+                    <div key={it.cartKey || it.id} className="flex justify-between text-[10px] py-1 text-left">
+                      <div className="min-w-0 flex-1 pr-2">
+                        <p className="font-bold text-slate-200 truncate">{it.name}</p>
+                        <p className="text-[8.5px] text-slate-405">
+                          {it.category}{it.market ? ` (${it.market === 'NGN' ? 'Local' : 'US'})` : ''} &times; {qty}
+                        </p>
+                      </div>
+                      <span className="text-slate-300 font-mono font-bold">${(usdUnit * qty).toLocaleString()}</span>
                     </div>
-                    <span className="text-slate-300 font-mono font-bold">${(it.price * it.quantity).toLocaleString()}</span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
               <div className="border-t border-white/5 pt-2 flex justify-between items-center text-[11px] font-bold font-mono">
                 <span className="text-slate-450">Total Purchase</span>

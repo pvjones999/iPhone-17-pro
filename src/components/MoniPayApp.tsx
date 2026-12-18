@@ -380,18 +380,24 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
   const [resolvedName, setResolvedName] = useState<string>('');
   const [resolvedBankLabel, setResolvedBankLabel] = useState<string>('');
   const [isEditingResolvedName, setIsEditingResolvedName] = useState<boolean>(false);
+  const [isRecipientLocked, setIsRecipientLocked] = useState<boolean>(false);
   const [customRecipientName, setCustomRecipientName] = useState<string>('');
   const [isResolvingAccount, setIsResolvingAccount] = useState<boolean>(false);
   const [isProcessingTransaction, setIsProcessingTransaction] = useState<boolean>(false);
 
   useEffect(() => {
     if (pendingPayment && pendingPayment.bankType === 'monipay') {
-      setTransferTargetAcct('9023456789'); // Demo OPay number
-      setTransferBank('Other');
-      setCustomTransferBank('OPay');
+      const targetAcct = String(pendingPayment.accountNo || '8099234812').trim();
+      const targetName = pendingPayment.recipient || 'Shopit Store';
+      const shouldLock = targetAcct === '8099234812' || targetName === 'Shopit Store';
+      setTransferTargetAcct(targetAcct);
+      setTransferBank(shouldLock ? 'MoniBank' : 'Other');
+      setCustomTransferBank(shouldLock ? '' : 'OPay');
       setTransferAmount(String(pendingPayment.amount));
-      setResolvedName(pendingPayment.recipient);
-      setCustomRecipientName(pendingPayment.recipient);
+      setResolvedName(shouldLock ? 'Shopit Store' : targetName);
+      setCustomRecipientName(shouldLock ? 'Shopit Store' : targetName);
+      setIsRecipientLocked(shouldLock);
+      setIsEditingResolvedName(false);
       setCurrentScreen('transfer');
     }
   }, [pendingPayment]);
@@ -484,6 +490,21 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
     }
 
     if (cleaned.length === 10) {
+      if (cleaned === '8099234812') {
+        setIsResolvingAccount(true);
+        setIsEditingResolvedName(false);
+        const timer = setTimeout(() => {
+          setResolvedName('Shopit Store');
+          setCustomRecipientName('Shopit Store');
+          setResolvedBankLabel('MoniBank');
+          setIsRecipientLocked(true);
+          setIsEditingResolvedName(false);
+          setIsResolvingAccount(false);
+        }, 300);
+        return () => clearTimeout(timer);
+      }
+      setIsRecipientLocked(false);
+
       // Check active 10-digit Polanco Motors or Garage checkout sessions first
       try {
         const rawPolanco = localStorage.getItem('polancoCheckoutSession');
@@ -630,6 +651,7 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
     } else {
       setResolvedName('');
       setResolvedBankLabel('');
+      setIsRecipientLocked(false);
       setIsResolvingAccount(false);
     }
   }, [transferTargetAcct]);
@@ -2288,8 +2310,10 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
               {resolvedName && !isResolvingAccount && (
                 <div className="p-3 bg-[#00C37A]/5 border border-[#00C37A]/25 rounded-2xl flex items-center justify-between gap-2 animate-fadeIn">
                   <div className="min-w-0">
-                    <span className="text-[8px] font-bold text-[#00C37A] uppercase tracking-wider block">Recipient Verification</span>
-                    {isEditingResolvedName ? (
+                    <span className="text-[8px] font-bold text-[#00C37A] uppercase tracking-wider block">
+                      {isRecipientLocked ? 'Verified Merchant · Locked' : 'Recipient Verification'}
+                    </span>
+                    {isEditingResolvedName && !isRecipientLocked ? (
                       <input 
                         id="override_recipient_name_input"
                         type="text"
@@ -2302,7 +2326,7 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
                       />
                     ) : (
                       <span className="text-xs font-extrabold truncate block">
-                        {customRecipientName || resolvedName}
+                        {isRecipientLocked ? 'Shopit Store' : (customRecipientName || resolvedName)}
                       </span>
                     )}
                     {resolvedBankLabel && (
@@ -2312,13 +2336,22 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
                     )}
                   </div>
 
-                  <button 
-                    id="toggle_edit_recipient_btn"
-                    onClick={() => setIsEditingResolvedName(!isEditingResolvedName)}
-                    className="text-[9.5px] bg-[#00C37A]/10 text-[#00C37A] font-semibold py-1 px-2.5 rounded-lg border border-[#00C37A]/20 active:scale-95 transition"
-                  >
-                    {isEditingResolvedName ? "Save" : "Edit"}
-                  </button>
+                  {isRecipientLocked ? (
+                    <span
+                      id="recipient_locked_badge"
+                      className="text-[9.5px] bg-[#00C37A]/15 text-[#00C37A] font-bold py-1 px-2.5 rounded-lg border border-[#00C37A]/30 shrink-0"
+                    >
+                      Locked
+                    </span>
+                  ) : (
+                    <button 
+                      id="toggle_edit_recipient_btn"
+                      onClick={() => setIsEditingResolvedName(!isEditingResolvedName)}
+                      className="text-[9.5px] bg-[#00C37A]/10 text-[#00C37A] font-semibold py-1 px-2.5 rounded-lg border border-[#00C37A]/20 active:scale-95 transition"
+                    >
+                      {isEditingResolvedName ? "Save" : "Edit"}
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -3433,19 +3466,25 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
               <div className="bg-zinc-900/60 p-3 rounded-2xl border border-zinc-850 space-y-2">
                 <span className="text-[8px] font-bold uppercase text-zinc-550 font-mono">Items In Order</span>
                 <div className="space-y-1.5 max-h-[140px] overflow-y-auto divide-y divide-zinc-850">
-                  {pendingPayment.items?.map((it: any) => (
-                    <div key={it.id} className="flex justify-between text-[10px] py-1 text-left">
-                      <div className="min-w-0 flex-1 pr-2">
-                        <p className="font-bold text-zinc-200 truncate">{it.name}</p>
-                        <p className="text-[8.5px] text-zinc-400">{it.category} &times; {it.quantity}</p>
+                  {pendingPayment.items?.map((it: any) => {
+                    const usdUnit = it.usdPrice !== undefined ? Number(it.usdPrice) : Number(it.price || 0);
+                    const qty = it.quantity ?? it.qty ?? 1;
+                    return (
+                      <div key={it.cartKey || it.id} className="flex justify-between text-[10px] py-1 text-left">
+                        <div className="min-w-0 flex-1 pr-2">
+                          <p className="font-bold text-zinc-200 truncate">{it.name}</p>
+                          <p className="text-[8.5px] text-zinc-400">
+                            {it.category}{it.market ? ` (${it.market === 'NGN' ? 'Local' : 'US'})` : ''} &times; {qty}
+                          </p>
+                        </div>
+                        <span className="text-zinc-350 font-mono font-bold">₦{Math.round(usdUnit * 1500 * qty).toLocaleString()}</span>
                       </div>
-                      <span className="text-zinc-350 font-mono font-bold">₦{(it.price * 1500 * it.quantity).toLocaleString()}</span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
                 <div className="border-t border-zinc-800 pt-2 flex justify-between items-center text-[11px] font-bold font-mono">
                   <span className="text-zinc-450">Total Purchase</span>
-                  <span className="text-[#00C37A]">₦{(pendingPayment.amount * 1500).toLocaleString()}</span>
+                  <span className="text-[#00C37A]">₦{Number(pendingPayment.amount || 0).toLocaleString()}</span>
                 </div>
               </div>
 
@@ -3455,9 +3494,9 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
                   <span className="text-[8px] uppercase font-bold text-zinc-400 block leading-none">Your MoniPay Balance</span>
                   <strong className="text-white text-xs font-mono">₦{availableBalance.toLocaleString()}</strong>
                 </div>
-                {availableBalance < (pendingPayment.amount * 1500) && (
+                {availableBalance < Number(pendingPayment.amount || 0) && (
                   <span className="text-[8.5px] text-amber-500 font-bold bg-amber-500/10 px-2 py-1 rounded">
-                    Wallet auto-replenished (+₦{((pendingPayment.amount * 1500) - availableBalance).toLocaleString()})
+                    Wallet auto-replenished (+₦{(Number(pendingPayment.amount || 0) - availableBalance).toLocaleString()})
                   </span>
                 )}
               </div>
@@ -3465,7 +3504,7 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
               {/* Confirm submit button */}
               <button
                 onClick={() => {
-                  const paymentCost = pendingPayment.amount * 1500;
+                  const paymentCost = Number(pendingPayment.amount || 0);
                   setIsProcessingTransaction(true);
 
                   // Auto top up balance if they are short to prevent transaction failures
