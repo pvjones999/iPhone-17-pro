@@ -1,4 +1,10 @@
 import { useState, useEffect } from 'react';
+import {
+  type DeviceModel,
+  readDeviceModel,
+  DEVICE_MODEL_UPDATED_EVENT,
+  DEVICE_MODEL_STORAGE_KEY,
+} from './hardware';
 
 export interface BatteryState {
   batteryLevel: number;
@@ -7,14 +13,78 @@ export interface BatteryState {
   chargerCableColor: string;
 }
 
+export interface DeviceBatterySpec {
+  capacityMah: number;
+  capacityLabel: string;
+  normalDrainMinutes: number;
+  saverDrainMinutes: number;
+  normalDrainMs: number;
+  saverDrainMs: number;
+}
+
+export const DEVICE_BATTERY_SPECS: Record<DeviceModel, DeviceBatterySpec> = {
+  iPhone16: {
+    capacityMah: 3561,
+    capacityLabel: '3,561 mAh',
+    normalDrainMinutes: 3,
+    saverDrainMinutes: 4,
+    normalDrainMs: 3 * 60_000,
+    saverDrainMs: 4 * 60_000,
+  },
+  iPhone16Plus: {
+    capacityMah: 4674,
+    capacityLabel: '4,674 mAh',
+    normalDrainMinutes: 3,
+    saverDrainMinutes: 4,
+    normalDrainMs: 3 * 60_000,
+    saverDrainMs: 4 * 60_000,
+  },
+  iPhone16Pro: {
+    capacityMah: 3582,
+    capacityLabel: '3,582 mAh',
+    normalDrainMinutes: 4,
+    saverDrainMinutes: 5,
+    normalDrainMs: 4 * 60_000,
+    saverDrainMs: 5 * 60_000,
+  },
+  iPhone17Air: {
+    capacityMah: 3149,
+    capacityLabel: '3,149 mAh',
+    normalDrainMinutes: 5,
+    saverDrainMinutes: 6,
+    normalDrainMs: 5 * 60_000,
+    saverDrainMs: 6 * 60_000,
+  },
+  iPhone17Pro: {
+    capacityMah: 4252,
+    capacityLabel: '4,252 mAh',
+    normalDrainMinutes: 6,
+    saverDrainMinutes: 7,
+    normalDrainMs: 6 * 60_000,
+    saverDrainMs: 7 * 60_000,
+  },
+  standard: {
+    capacityMah: 3561,
+    capacityLabel: '3,561 mAh',
+    normalDrainMinutes: 3,
+    saverDrainMinutes: 4,
+    normalDrainMs: 3 * 60_000,
+    saverDrainMs: 4 * 60_000,
+  },
+};
+
+export function getBatterySpecsForModel(model: DeviceModel = readDeviceModel()): DeviceBatterySpec {
+  return DEVICE_BATTERY_SPECS[model] || DEVICE_BATTERY_SPECS.iPhone17Pro;
+}
+
 const BATTERY_LEVEL_KEY = 'batteryLevel';
 const IS_CHARGING_KEY = 'isCharging';
 const LOW_POWER_MODE_KEY = 'lowPowerMode';
 const CABLE_COLOR_KEY = 'chargerCableColor';
 
 export const DEFAULT_CABLE_COLOR = '#F4F4F5';
-export const DRAIN_INTERVAL_MS = 120_000; // 2 minutes per -1% (LPM off)
-export const LPM_DRAIN_INTERVAL_MS = 180_000; // 3 minutes per -1% (LPM on)
+export const DRAIN_INTERVAL_MS = DEVICE_BATTERY_SPECS.iPhone17Pro.normalDrainMs;
+export const LPM_DRAIN_INTERVAL_MS = DEVICE_BATTERY_SPECS.iPhone17Pro.saverDrainMs;
 export const CHARGE_INTERVAL_MS = 30_000; // 30 seconds per +1%
 
 export const BATTERY_UPDATED_EVENT = 'ios_battery_updated';
@@ -78,6 +148,7 @@ function broadcastBatteryState(state: BatteryState) {
 // Track elapsed time for consolidated background scheduler (no redundant setInterval needed)
 let lastBatteryTickWallMs = Date.now();
 let lastBatteryMode: 'charge' | 'drain' | 'drain-lpm' | null = null;
+let lastBatteryModel: DeviceModel | null = null;
 
 /**
  * Driven by the single consolidated OS background scheduler (`src/lib/scheduler.ts`).
@@ -85,14 +156,17 @@ let lastBatteryMode: 'charge' | 'drain' | 'drain-lpm' | null = null;
  */
 export function tickBatteryLifecycle(nowWallMs: number = Date.now()): void {
   const state = readBatteryState();
+  const activeModel = readDeviceModel();
+  const modelSpecs = getBatterySpecsForModel(activeModel);
   const mode: 'charge' | 'drain' | 'drain-lpm' = state.isCharging
     ? 'charge'
     : state.lowPowerMode
       ? 'drain-lpm'
       : 'drain';
 
-  if (lastBatteryMode !== mode) {
+  if (lastBatteryMode !== mode || lastBatteryModel !== activeModel) {
     lastBatteryMode = mode;
+    lastBatteryModel = activeModel;
     lastBatteryTickWallMs = nowWallMs;
     return;
   }
@@ -101,8 +175,8 @@ export function tickBatteryLifecycle(nowWallMs: number = Date.now()): void {
     mode === 'charge'
       ? CHARGE_INTERVAL_MS
       : mode === 'drain-lpm'
-        ? LPM_DRAIN_INTERVAL_MS
-        : DRAIN_INTERVAL_MS;
+        ? modelSpecs.saverDrainMs
+        : modelSpecs.normalDrainMs;
 
   const elapsed = nowWallMs - lastBatteryTickWallMs;
   if (elapsed < intervalMs) return;
@@ -204,4 +278,23 @@ export function useBatteryState() {
     setLowPowerMode,
     setChargerCableColor,
   };
+}
+
+export function useDeviceBatterySpecs(): DeviceBatterySpec {
+  const [specs, setSpecs] = useState<DeviceBatterySpec>(() => getBatterySpecsForModel());
+
+  useEffect(() => {
+    const sync = () => setSpecs(getBatterySpecsForModel());
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === DEVICE_MODEL_STORAGE_KEY || e.key === null) sync();
+    };
+    window.addEventListener(DEVICE_MODEL_UPDATED_EVENT, sync);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(DEVICE_MODEL_UPDATED_EVENT, sync);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
+
+  return specs;
 }

@@ -30,6 +30,7 @@ import {
   PHONE_CHASSIS_COLOR_UPDATED_EVENT,
   PhoneChassisColor,
   formatDefaultDeviceName,
+  getColorsForDeviceModel,
   isDeviceNameCustomized,
   readDeviceModel,
   readDeviceStorage,
@@ -940,7 +941,7 @@ export async function executeSelectiveDeviceReset(
 }
 
 export interface ActivateNewDeviceHardwareConfig {
-  model: 'iPhone17Pro' | 'iPhone17Air';
+  model: 'iPhone16' | 'iPhone16Plus' | 'iPhone16Pro' | 'iPhone17Pro' | 'iPhone17Air';
   color: PhoneChassisColor;
   storage: DeviceStorageCapacity;
   sourceStorageItemId?: string;
@@ -1180,8 +1181,9 @@ export async function switchToActivatedStorageDevice(
   await setHeavyItem('storage_inventory', mergedInv).catch(() => {});
 
   const nextModel = toDeviceModel(targetItem.deviceModelType);
+  const allowedModelColors = getColorsForDeviceModel(nextModel);
   const nextColor: PhoneChassisColor =
-    targetItem.deviceColor || (nextModel === 'iPhone17Air' ? 'skyblue' : 'orange');
+    targetItem.deviceColor || allowedModelColors[0]?.id || 'orange';
   const nextStorage: DeviceStorageCapacity = targetItem.deviceStorage || '256GB';
 
   setDeviceModel(nextModel);

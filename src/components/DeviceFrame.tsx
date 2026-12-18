@@ -145,6 +145,150 @@ const FRONT_SIDE_FINISH_STYLES: Record<
     flipBtnClass: 'border-zinc-500/50 text-zinc-200',
     flipIconClass: 'text-zinc-400',
   },
+  deserttitanium: {
+    ringClass: 'ring-[2px] ring-[#cbb099]/85',
+    bezelBg:
+      'linear-gradient(90deg, rgba(206, 175, 148, 0.78) 0%, #241b14 2.6%, #09090b 6.5%, #09090b 93.5%, #241b14 97.4%, rgba(192, 160, 134, 0.78) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.9), inset 2px 0 3px rgba(242, 220, 200, 0.72), inset -2px 0 3px rgba(200, 168, 142, 0.65), inset 0 1.5px 2px rgba(246, 228, 212, 0.44)',
+    leftBtnGradient: 'from-[#f0decb] via-[#bfa085] to-[#6e5540]',
+    leftBtnBorder: 'border-[#f4e4d5]/65',
+    rightBtnGradient: 'from-[#f0decb] via-[#bfa085] to-[#6e5540]',
+    rightBtnBorder: 'border-[#f4e4d5]/65',
+    actionBtnGradient: 'from-[#f4e4d4] via-[#c7a88e] to-[#745a44]',
+    actionBtnBorder: 'border-[#f8eadc]/70',
+    actionAccentBar: 'bg-amber-100/75 group-hover:bg-amber-100',
+    flipBtnClass: 'border-[#d8bba2]/50 text-[#f6e8db]',
+    flipIconClass: 'text-[#dfbda0]',
+  },
+  naturaltitanium: {
+    ringClass: 'ring-[2px] ring-[#b6b2a8]/85',
+    bezelBg:
+      'linear-gradient(90deg, rgba(188, 184, 174, 0.78) 0%, #1f1e1b 2.6%, #09090b 6.5%, #09090b 93.5%, #1f1e1b 97.4%, rgba(174, 170, 160, 0.78) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.9), inset 2px 0 3px rgba(235, 232, 225, 0.7), inset -2px 0 3px rgba(180, 176, 166, 0.64), inset 0 1.5px 2px rgba(240, 238, 232, 0.42)',
+    leftBtnGradient: 'from-[#e5e2da] via-[#a39f95] to-[#57544c]',
+    leftBtnBorder: 'border-[#ece9e2]/60',
+    rightBtnGradient: 'from-[#e5e2da] via-[#a39f95] to-[#57544c]',
+    rightBtnBorder: 'border-[#ece9e2]/60',
+    actionBtnGradient: 'from-[#ece9e2] via-[#aba79d] to-[#5d5a52]',
+    actionBtnBorder: 'border-[#f2efe8]/65',
+    actionAccentBar: 'bg-stone-200/80 group-hover:bg-stone-100',
+    flipBtnClass: 'border-stone-300/45 text-stone-100',
+    flipIconClass: 'text-stone-300',
+  },
+  whitetitanium: {
+    ringClass: 'ring-[2px] ring-[#e8eaef]/85',
+    bezelBg:
+      'linear-gradient(90deg, rgba(234, 236, 240, 0.8) 0%, #202226 2.6%, #09090b 6.5%, #09090b 93.5%, #202226 97.4%, rgba(220, 224, 230, 0.8) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.88), inset 2px 0 3px rgba(255, 255, 255, 0.78), inset -2px 0 3px rgba(222, 226, 234, 0.68), inset 0 1.5px 2px rgba(255, 255, 255, 0.5)',
+    leftBtnGradient: 'from-[#ffffff] via-[#cfd4dc] to-[#686e78]',
+    leftBtnBorder: 'border-white/70',
+    rightBtnGradient: 'from-[#ffffff] via-[#cfd4dc] to-[#686e78]',
+    rightBtnBorder: 'border-white/70',
+    actionBtnGradient: 'from-[#ffffff] via-[#d8dde5] to-[#707680]',
+    actionBtnBorder: 'border-white/75',
+    actionAccentBar: 'bg-white/85 group-hover:bg-white',
+    flipBtnClass: 'border-zinc-200/50 text-white',
+    flipIconClass: 'text-zinc-200',
+  },
+  blacktitanium: {
+    ringClass: 'ring-[2px] ring-[#42444a]/90',
+    bezelBg:
+      'linear-gradient(90deg, rgba(72, 75, 82, 0.84) 0%, #151619 2.6%, #070709 6.5%, #070709 93.5%, #151619 97.4%, rgba(62, 65, 72, 0.84) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.92), inset 2px 0 3px rgba(145, 150, 162, 0.36), inset -2px 0 3px rgba(112, 116, 128, 0.32), inset 0 1.5px 2px rgba(165, 170, 182, 0.22)',
+    leftBtnGradient: 'from-[#565962] via-[#27292f] to-[#0b0c0f]',
+    leftBtnBorder: 'border-zinc-500/45',
+    rightBtnGradient: 'from-[#565962] via-[#27292f] to-[#0b0c0f]',
+    rightBtnBorder: 'border-zinc-500/45',
+    actionBtnGradient: 'from-[#5f626c] via-[#2c2e35] to-[#0d0e11]',
+    actionBtnBorder: 'border-zinc-500/50',
+    actionAccentBar: 'bg-zinc-300/65 group-hover:bg-zinc-200',
+    flipBtnClass: 'border-zinc-500/50 text-zinc-200',
+    flipIconClass: 'text-zinc-400',
+  },
+  ultramarine: {
+    ringClass: 'ring-[2px] ring-[#6d7ff2]/85',
+    bezelBg:
+      'linear-gradient(90deg, rgba(115, 132, 246, 0.78) 0%, #14193d 2.6%, #08090c 6.5%, #08090c 93.5%, #14193d 97.4%, rgba(92, 108, 232, 0.78) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.9), inset 2px 0 3px rgba(176, 188, 255, 0.66), inset -2px 0 3px rgba(105, 122, 245, 0.64), inset 0 1.5px 2px rgba(196, 206, 255, 0.4)',
+    leftBtnGradient: 'from-[#b5c2ff] via-[#5d70ea] to-[#27348f]',
+    leftBtnBorder: 'border-[#ccd5ff]/60',
+    rightBtnGradient: 'from-[#b5c2ff] via-[#5d70ea] to-[#27348f]',
+    rightBtnBorder: 'border-[#ccd5ff]/60',
+    actionBtnGradient: 'from-[#c4ceff] via-[#677af0] to-[#2b3896]',
+    actionBtnBorder: 'border-[#d6ddff]/65',
+    actionAccentBar: 'bg-indigo-100/80 group-hover:bg-indigo-100',
+    flipBtnClass: 'border-indigo-400/45 text-indigo-100',
+    flipIconClass: 'text-indigo-400',
+  },
+  teal: {
+    ringClass: 'ring-[2px] ring-[#66beb7]/85',
+    bezelBg:
+      'linear-gradient(90deg, rgba(116, 200, 194, 0.78) 0%, #0d2424 2.6%, #080a0a 6.5%, #080a0a 93.5%, #0d2424 97.4%, rgba(92, 178, 172, 0.78) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.9), inset 2px 0 3px rgba(178, 236, 232, 0.66), inset -2px 0 3px rgba(96, 186, 180, 0.64), inset 0 1.5px 2px rgba(204, 244, 240, 0.4)',
+    leftBtnGradient: 'from-[#b8ece7] via-[#4ea9a2] to-[#1a5652]',
+    leftBtnBorder: 'border-[#cef2ee]/60',
+    rightBtnGradient: 'from-[#b8ece7] via-[#4ea9a2] to-[#1a5652]',
+    rightBtnBorder: 'border-[#cef2ee]/60',
+    actionBtnGradient: 'from-[#c6f2ed] via-[#56b2ab] to-[#1c5c57]',
+    actionBtnBorder: 'border-[#d8f6f2]/65',
+    actionAccentBar: 'bg-teal-100/80 group-hover:bg-teal-100',
+    flipBtnClass: 'border-teal-400/45 text-teal-100',
+    flipIconClass: 'text-teal-300',
+  },
+  pink: {
+    ringClass: 'ring-[2px] ring-[#eb82c5]/85',
+    bezelBg:
+      'linear-gradient(90deg, rgba(238, 134, 200, 0.78) 0%, #2a1222 2.6%, #09080a 6.5%, #09080a 93.5%, #2a1222 97.4%, rgba(220, 108, 178, 0.78) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.9), inset 2px 0 3px rgba(255, 204, 236, 0.68), inset -2px 0 3px rgba(232, 118, 190, 0.64), inset 0 1.5px 2px rgba(255, 220, 242, 0.4)',
+    leftBtnGradient: 'from-[#ffc7ea] via-[#db6cb3] to-[#7a285c]',
+    leftBtnBorder: 'border-[#ffd9f0]/60',
+    rightBtnGradient: 'from-[#ffc7ea] via-[#db6cb3] to-[#7a285c]',
+    rightBtnBorder: 'border-[#ffd9f0]/60',
+    actionBtnGradient: 'from-[#ffd4ef] via-[#e274ba] to-[#822c62]',
+    actionBtnBorder: 'border-[#ffe2f4]/65',
+    actionAccentBar: 'bg-pink-100/80 group-hover:bg-pink-100',
+    flipBtnClass: 'border-pink-400/45 text-pink-100',
+    flipIconClass: 'text-pink-300',
+  },
+  white: {
+    ringClass: 'ring-[2px] ring-[#eef1f6]/85',
+    bezelBg:
+      'linear-gradient(90deg, rgba(236, 240, 246, 0.8) 0%, #202328 2.6%, #09090b 6.5%, #09090b 93.5%, #202328 97.4%, rgba(222, 227, 235, 0.8) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.88), inset 2px 0 3px rgba(255, 255, 255, 0.78), inset -2px 0 3px rgba(224, 230, 238, 0.68), inset 0 1.5px 2px rgba(255, 255, 255, 0.5)',
+    leftBtnGradient: 'from-[#ffffff] via-[#d0d6e0] to-[#68707c]',
+    leftBtnBorder: 'border-white/70',
+    rightBtnGradient: 'from-[#ffffff] via-[#d0d6e0] to-[#68707c]',
+    rightBtnBorder: 'border-white/70',
+    actionBtnGradient: 'from-[#ffffff] via-[#dadfe8] to-[#707885]',
+    actionBtnBorder: 'border-white/75',
+    actionAccentBar: 'bg-white/85 group-hover:bg-white',
+    flipBtnClass: 'border-slate-200/50 text-white',
+    flipIconClass: 'text-slate-200',
+  },
+  black: {
+    ringClass: 'ring-[2px] ring-[#36383e]/90',
+    bezelBg:
+      'linear-gradient(90deg, rgba(58, 60, 67, 0.85) 0%, #141518 2.6%, #070709 6.5%, #070709 93.5%, #141518 97.4%, rgba(50, 52, 58, 0.85) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.92), inset 2px 0 3px rgba(132, 136, 146, 0.34), inset -2px 0 3px rgba(102, 106, 116, 0.3), inset 0 1.5px 2px rgba(152, 156, 166, 0.2)',
+    leftBtnGradient: 'from-[#4c4f57] via-[#202226] to-[#08090b]',
+    leftBtnBorder: 'border-zinc-500/45',
+    rightBtnGradient: 'from-[#4c4f57] via-[#202226] to-[#08090b]',
+    rightBtnBorder: 'border-zinc-500/45',
+    actionBtnGradient: 'from-[#545760] via-[#24262b] to-[#0a0b0d]',
+    actionBtnBorder: 'border-zinc-500/50',
+    actionAccentBar: 'bg-zinc-300/65 group-hover:bg-zinc-200',
+    flipBtnClass: 'border-zinc-500/50 text-zinc-200',
+    flipIconClass: 'text-zinc-400',
+  },
 };
 
 type PasscodeFormat = '4-digit' | '6-digit' | 'custom-numeric' | 'custom-alphanumeric';
@@ -564,9 +708,9 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
   const wasInitiallyChargingRef = useRef(battery.isCharging);
   const [hasInteractedCharging, setHasInteractedCharging] = useState(false);
 
-  // Hardware Profile (Standard vs iPhone 17 Pro vs iPhone 17 Air), Chassis Color & Action Button Config
-  const { deviceModel, isIPhone17Pro, isIPhone17Air, actionButtonConfig, chassisColor } = useHardwareState();
-  const isModernShell = isIPhone17Pro || isIPhone17Air;
+  // Hardware Profile (iPhone 16 / 16 Plus / 16 Pro / 17 Pro / 17 Air), Chassis Color & Action Button Config
+  const { deviceModel, isIPhone17Pro, actionButtonConfig, chassisColor } = useHardwareState();
+  const isModernShell = deviceModel !== 'standard';
   const sideFinish = FRONT_SIDE_FINISH_STYLES[chassisColor] || FRONT_SIDE_FINISH_STYLES.orange;
   const [isFlashlightOn, setIsFlashlightOn] = useState<boolean>(
     () => localStorage.getItem(FLASHLIGHT_STORAGE_KEY) === 'true'

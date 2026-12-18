@@ -2,18 +2,42 @@ import { useState, useEffect, useCallback } from 'react';
 import { INITIAL_APPS, DOCK_APPS } from '../data';
 import { AppStoreItem } from '../types';
 
-export type DeviceModel = 'standard' | 'iPhone17Pro' | 'iPhone17Air';
-export type ShopitDeviceModelLabel = 'iPhone 17 Pro' | 'iPhone 17 Air';
+export type DeviceModel =
+  | 'standard'
+  | 'iPhone16'
+  | 'iPhone16Plus'
+  | 'iPhone16Pro'
+  | 'iPhone17Pro'
+  | 'iPhone17Air';
+
+export type ShopitDeviceModelLabel =
+  | 'iPhone 16 Pro'
+  | 'iPhone 16 Plus'
+  | 'iPhone 16'
+  | 'iPhone 17 Pro'
+  | 'iPhone 17 Air';
+
 export type PhoneChassisColor =
   | 'orange'
   | 'skyblue'
   | 'silver'
   | 'lightgold'
   | 'cloudwhite'
-  | 'spaceblack';
-export type DeviceStorageCapacity = '256GB' | '512GB' | '1TB';
+  | 'spaceblack'
+  | 'deserttitanium'
+  | 'naturaltitanium'
+  | 'whitetitanium'
+  | 'blacktitanium'
+  | 'ultramarine'
+  | 'teal'
+  | 'pink'
+  | 'white'
+  | 'black';
+
+export type DeviceStorageCapacity = '128GB' | '256GB' | '512GB' | '1TB';
 
 export const DEVICE_STORAGE_OPTIONS: DeviceStorageCapacity[] = ['256GB', '512GB', '1TB'];
+export const IPHONE_16_STORAGE_OPTIONS: DeviceStorageCapacity[] = ['128GB', '256GB', '512GB'];
 
 export const ALL_CHASSIS_COLORS: PhoneChassisColor[] = [
   'orange',
@@ -22,6 +46,30 @@ export const ALL_CHASSIS_COLORS: PhoneChassisColor[] = [
   'lightgold',
   'cloudwhite',
   'spaceblack',
+  'deserttitanium',
+  'naturaltitanium',
+  'whitetitanium',
+  'blacktitanium',
+  'ultramarine',
+  'teal',
+  'pink',
+  'white',
+  'black',
+];
+
+export const IPHONE_16_PRO_COLORS: PhoneChassisColor[] = [
+  'deserttitanium',
+  'naturaltitanium',
+  'whitetitanium',
+  'blacktitanium',
+];
+
+export const IPHONE_16_COLORS: PhoneChassisColor[] = [
+  'ultramarine',
+  'teal',
+  'pink',
+  'white',
+  'black',
 ];
 
 export const IPHONE_17_PRO_COLORS: PhoneChassisColor[] = ['orange', 'skyblue', 'silver'];
@@ -38,6 +86,60 @@ export const PHONE_CHASSIS_COLOR_OPTIONS: Array<{
   swatchStyle: string;
   accentHex: string;
 }> = [
+  {
+    id: 'deserttitanium',
+    label: 'Desert Titanium',
+    swatchStyle: 'linear-gradient(145deg, #e7d1bd 0%, #c19e82 100%)',
+    accentHex: '#c9a68a',
+  },
+  {
+    id: 'naturaltitanium',
+    label: 'Natural Titanium',
+    swatchStyle: 'linear-gradient(145deg, #d7d5ce 0%, #9b988e 100%)',
+    accentHex: '#aba89e',
+  },
+  {
+    id: 'whitetitanium',
+    label: 'White Titanium',
+    swatchStyle: 'linear-gradient(145deg, #ffffff 0%, #e4e6ea 100%)',
+    accentHex: '#eceef2',
+  },
+  {
+    id: 'blacktitanium',
+    label: 'Black Titanium',
+    swatchStyle: 'linear-gradient(145deg, #4b4d52 0%, #1d1e21 100%)',
+    accentHex: '#2f3136',
+  },
+  {
+    id: 'ultramarine',
+    label: 'Ultramarine',
+    swatchStyle: 'linear-gradient(145deg, #98a8ff 0%, #5c6ef2 100%)',
+    accentHex: '#7384f8',
+  },
+  {
+    id: 'teal',
+    label: 'Teal',
+    swatchStyle: 'linear-gradient(145deg, #9adbd4 0%, #52aba3 100%)',
+    accentHex: '#6ec0b8',
+  },
+  {
+    id: 'pink',
+    label: 'Pink',
+    swatchStyle: 'linear-gradient(145deg, #f8a9dc 0%, #df6cb4 100%)',
+    accentHex: '#eb83c5',
+  },
+  {
+    id: 'white',
+    label: 'White',
+    swatchStyle: 'linear-gradient(145deg, #ffffff 0%, #e8ecf2 100%)',
+    accentHex: '#f1f5f9',
+  },
+  {
+    id: 'black',
+    label: 'Black',
+    swatchStyle: 'linear-gradient(145deg, #424449 0%, #17181c 100%)',
+    accentHex: '#27292e',
+  },
   {
     id: 'orange',
     label: 'Orange',
@@ -83,20 +185,54 @@ export function isValidChassisColor(raw: unknown): raw is PhoneChassisColor {
 export function getColorsForDeviceModel(
   model: ShopitDeviceModelLabel | DeviceModel
 ): typeof PHONE_CHASSIS_COLOR_OPTIONS {
-  const allowed =
-    model === 'iPhone 17 Air' || model === 'iPhone17Air'
-      ? IPHONE_17_AIR_COLORS
-      : IPHONE_17_PRO_COLORS;
+  let allowed: PhoneChassisColor[];
+  if (model === 'iPhone 16 Pro' || model === 'iPhone16Pro') {
+    allowed = IPHONE_16_PRO_COLORS;
+  } else if (
+    model === 'iPhone 16' ||
+    model === 'iPhone16' ||
+    model === 'iPhone 16 Plus' ||
+    model === 'iPhone16Plus'
+  ) {
+    allowed = IPHONE_16_COLORS;
+  } else if (model === 'iPhone 17 Air' || model === 'iPhone17Air') {
+    allowed = IPHONE_17_AIR_COLORS;
+  } else {
+    allowed = IPHONE_17_PRO_COLORS;
+  }
   return PHONE_CHASSIS_COLOR_OPTIONS.filter((opt) => allowed.includes(opt.id));
 }
 
-export function toDeviceModel(modelLabel?: string | null): 'iPhone17Pro' | 'iPhone17Air' {
-  return modelLabel === 'iPhone 17 Air' || modelLabel === 'iPhone17Air'
-    ? 'iPhone17Air'
-    : 'iPhone17Pro';
+export function getStorageOptionsForDeviceModel(
+  model: ShopitDeviceModelLabel | DeviceModel
+): DeviceStorageCapacity[] {
+  if (
+    model === 'iPhone 16 Pro' ||
+    model === 'iPhone16Pro' ||
+    model === 'iPhone 16 Plus' ||
+    model === 'iPhone16Plus' ||
+    model === 'iPhone 16' ||
+    model === 'iPhone16'
+  ) {
+    return IPHONE_16_STORAGE_OPTIONS;
+  }
+  return DEVICE_STORAGE_OPTIONS;
+}
+
+export function toDeviceModel(
+  modelLabel?: string | null
+): 'iPhone16' | 'iPhone16Plus' | 'iPhone16Pro' | 'iPhone17Air' | 'iPhone17Pro' {
+  if (modelLabel === 'iPhone 16 Pro' || modelLabel === 'iPhone16Pro') return 'iPhone16Pro';
+  if (modelLabel === 'iPhone 16 Plus' || modelLabel === 'iPhone16Plus') return 'iPhone16Plus';
+  if (modelLabel === 'iPhone 16' || modelLabel === 'iPhone16') return 'iPhone16';
+  if (modelLabel === 'iPhone 17 Air' || modelLabel === 'iPhone17Air') return 'iPhone17Air';
+  return 'iPhone17Pro';
 }
 
 export function formatDeviceModelLabel(model: DeviceModel): string {
+  if (model === 'iPhone16Pro') return 'iPhone 16 Pro';
+  if (model === 'iPhone16Plus') return 'iPhone 16 Plus';
+  if (model === 'iPhone16') return 'iPhone 16';
   if (model === 'iPhone17Air') return 'iPhone 17 Air';
   if (model === 'iPhone17Pro') return 'iPhone 17 Pro';
   return 'iPhone 17';
@@ -179,6 +315,9 @@ export const DEFAULT_ACTION_BUTTON_CONFIG: ActionButtonConfig = {
 export function readDeviceModel(): DeviceModel {
   try {
     const raw = localStorage.getItem(DEVICE_MODEL_STORAGE_KEY);
+    if (raw === 'iPhone16') return 'iPhone16';
+    if (raw === 'iPhone16Plus') return 'iPhone16Plus';
+    if (raw === 'iPhone16Pro') return 'iPhone16Pro';
     if (raw === 'iPhone17Air') return 'iPhone17Air';
     if (raw === 'standard') return 'standard';
     return 'iPhone17Pro';
@@ -222,7 +361,7 @@ export function setPhoneChassisColor(color: PhoneChassisColor): void {
 export function readDeviceStorage(): DeviceStorageCapacity {
   try {
     const raw = localStorage.getItem(DEVICE_STORAGE_KEY);
-    if (raw === '256GB' || raw === '512GB' || raw === '1TB') {
+    if (raw === '128GB' || raw === '256GB' || raw === '512GB' || raw === '1TB') {
       return raw;
     }
     return '256GB';
@@ -447,6 +586,9 @@ export function useHardwareState() {
 
   return {
     deviceModel,
+    isIPhone16: deviceModel === 'iPhone16',
+    isIPhone16Plus: deviceModel === 'iPhone16Plus',
+    isIPhone16Pro: deviceModel === 'iPhone16Pro',
     isIPhone17Pro: deviceModel === 'iPhone17Pro',
     isIPhone17Air: deviceModel === 'iPhone17Air',
     upgradeToIPhone17Pro,

@@ -10,7 +10,7 @@ import { getHeavyItem, setHeavyItem } from '../lib/db';
 import { serializeImageToPermanentDataUrl } from '../lib/permanentPhotoVault';
 import { DEFAULT_WALLPAPER, isImageWallpaper } from '../lib/wallpaper';
 import { useConnectivityState } from '../lib/connectivity';
-import { useBatteryState, CABLE_COLOR_PRESETS } from '../lib/battery';
+import { useBatteryState, useDeviceBatterySpecs, CABLE_COLOR_PRESETS } from '../lib/battery';
 import { getOrGenerateStorageNumber, transferStorageItemInFirestore, auth } from '../lib/firebase';
 import {
   ShopitProduct,
@@ -80,7 +80,6 @@ import {
   getInstalledSimulatorApps,
   formatActionButtonSummary,
   PHONE_CHASSIS_COLOR_OPTIONS,
-  DEVICE_STORAGE_OPTIONS,
   PhoneChassisColor,
   DeviceStorageCapacity,
   ShopitDeviceModelLabel,
@@ -88,6 +87,7 @@ import {
   formatDefaultDeviceName,
   formatDeviceModelLabel,
   getColorsForDeviceModel,
+  getStorageOptionsForDeviceModel,
   toDeviceModel,
   isDeviceNameCustomized,
 } from '../lib/hardware';
@@ -482,8 +482,12 @@ export const AppScreens: React.FC<AppScreensProps> = ({
   const [isActionButtonSettingsOpen, setIsActionButtonSettingsOpen] = useState(false);
   const [actionAppSearch, setActionAppSearch] = useState('');
   const { battery, setChargingState, setLowPowerMode, setChargerCableColor } = useBatteryState();
+  const batterySpecs = useDeviceBatterySpecs();
   const {
     deviceModel,
+    isIPhone16,
+    isIPhone16Plus,
+    isIPhone16Pro,
     isIPhone17Pro,
     isIPhone17Air,
     upgradeToIPhone17Pro,
@@ -494,7 +498,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
     deviceName,
     updateDeviceName,
   } = useHardwareState();
-  const isModernShell = isIPhone17Pro || isIPhone17Air;
+  const isModernShell = deviceModel !== 'standard';
   const [faceIdEnabled, setFaceIdEnabled] = useState<boolean>(() => {
     const raw = localStorage.getItem('faceIdEnabled') ?? localStorage.getItem('ios_face_id_enabled');
     return raw !== 'false';
@@ -4390,13 +4394,23 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 <div className="bg-white/5 rounded-xl p-2.5 border border-white/10">
                   <p className="text-[9px] uppercase tracking-wider text-zinc-400 font-semibold">Dimensions</p>
                   <p className="text-xs font-bold text-white mt-0.5 tabular-nums">
-                    {isIPhone17Air ? 'Ultra-Thin 5.6 mm' : isIPhone17Pro ? '70.6 × 146.6 mm' : 'Standard Frame'}
+                    {isIPhone17Air
+                      ? 'Ultra-Thin 5.6 mm'
+                      : isIPhone17Pro
+                        ? '70.6 × 146.6 mm'
+                        : isIPhone16Pro
+                          ? '71.5 × 149.6 mm'
+                          : isIPhone16Plus
+                            ? '77.8 × 160.9 mm'
+                            : isIPhone16
+                              ? '71.6 × 147.6 mm'
+                              : 'Standard Frame'}
                   </p>
                 </div>
                 <div className="bg-white/5 rounded-xl p-2.5 border border-white/10">
-                  <p className="text-[9px] uppercase tracking-wider text-zinc-400 font-semibold">Aspect Ratio</p>
+                  <p className="text-[9px] uppercase tracking-wider text-zinc-400 font-semibold">Battery</p>
                   <p className="text-xs font-bold text-white mt-0.5 tabular-nums">
-                    {isModernShell ? '19.5:9 (393×852)' : '390×844 Shell'}
+                    {batterySpecs.capacityLabel}
                   </p>
                 </div>
               </div>
@@ -4405,7 +4419,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
             {/* Upgrade Features Checklist */}
             <div className="bg-white rounded-2xl border border-zinc-200/70 p-3.5 space-y-2.5 shadow-xs text-left">
               <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider">
-                {isIPhone17Air ? 'iPhone 17 Air Hardware' : 'iPhone 17 Pro Hardware Enhancements'}
+                {formatDeviceModelLabel(deviceModel)} Hardware Details
               </p>
               <div className="space-y-2 text-xs text-zinc-700">
                 <div className="flex items-start gap-2">
@@ -4702,10 +4716,20 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                     {battery.isCharging
                       ? '+1% every 30s'
                       : battery.lowPowerMode
-                        ? '-1% every 3m'
-                        : '-1% every 2m'}
+                        ? `-1% every ${batterySpecs.saverDrainMinutes}m`
+                        : `-1% every ${batterySpecs.normalDrainMinutes}m`}
                   </p>
                 </div>
+              </div>
+
+              {/* Active Device Battery Capacity Row */}
+              <div className="flex items-center justify-between text-[11px] bg-zinc-50 rounded-xl px-3 py-2 border border-zinc-200/70">
+                <span className="font-semibold text-zinc-600">
+                  {formatDeviceModelLabel(deviceModel)} Capacity
+                </span>
+                <span className="font-bold text-zinc-900 tabular-nums">
+                  {batterySpecs.capacityLabel}
+                </span>
               </div>
 
               {/* Rounded Pill Charge Bar */}
@@ -4751,8 +4775,8 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                   <h4 className="text-xs font-bold text-zinc-900">Low Power Mode</h4>
                   <p className="text-[10.5px] text-zinc-500 mt-0.5">
                     {battery.lowPowerMode
-                      ? '50% screen brightness · -1% drain every 3m'
-                      : 'Turns battery yellow and slows drain to every 3m'}
+                      ? `50% screen brightness · -1% drain every ${batterySpecs.saverDrainMinutes}m`
+                      : `Turns battery yellow and slows drain to every ${batterySpecs.saverDrainMinutes}m`}
                   </p>
                 </div>
                 <button
@@ -6961,6 +6985,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                         {/* Usable Device -> Phone Type, Color, Storage */}
                         {newProdDeviceUsability === 'usable' && (() => {
                           const modelColors = getColorsForDeviceModel(newProdDeviceModel);
+                          const modelStorages = getStorageOptionsForDeviceModel(newProdDeviceModel);
                           return (
                             <div className="space-y-2.5 pt-2 border-t border-white/10 animate-fadeIn">
                               <div className="space-y-1 text-left">
@@ -6971,13 +6996,20 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                                   onChange={(e) => {
                                     const nextModel = e.target.value as ShopitDeviceModelLabel;
                                     setNewProdDeviceModel(nextModel);
-                                    const allowed = getColorsForDeviceModel(nextModel);
-                                    if (!allowed.some((c) => c.id === newProdDeviceColor)) {
-                                      setNewProdDeviceColor(allowed[0]?.id || 'orange');
+                                    const allowedColors = getColorsForDeviceModel(nextModel);
+                                    if (!allowedColors.some((c) => c.id === newProdDeviceColor)) {
+                                      setNewProdDeviceColor(allowedColors[0]?.id || 'orange');
+                                    }
+                                    const allowedStorages = getStorageOptionsForDeviceModel(nextModel);
+                                    if (!allowedStorages.includes(newProdDeviceStorage)) {
+                                      setNewProdDeviceStorage(allowedStorages[0] || '256GB');
                                     }
                                   }}
                                   className={`w-full rounded-xl p-2 text-xs text-white ${t.input}`}
                                 >
+                                  <option value="iPhone 16 Pro">16 Pro (iPhone 16 Pro)</option>
+                                  <option value="iPhone 16 Plus">16 Plus (iPhone 16 Plus)</option>
+                                  <option value="iPhone 16">16 (iPhone 16)</option>
                                   <option value="iPhone 17 Pro">17 Pro (iPhone 17 Pro)</option>
                                   <option value="iPhone 17 Air">17 Air (iPhone 17 Air)</option>
                                 </select>
@@ -7004,7 +7036,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                                           className="w-4 h-4 rounded-full border border-white/30"
                                           style={{ background: col.swatchStyle }}
                                         />
-                                        <span className="text-[8.5px] font-bold">{col.label}</span>
+                                        <span className="text-[8.5px] font-bold leading-tight text-center">{col.label}</span>
                                       </button>
                                     );
                                   })}
@@ -7014,7 +7046,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                               <div className="space-y-1 text-left">
                                 <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Storage</label>
                                 <div className="grid grid-cols-3 gap-1.5">
-                                  {DEVICE_STORAGE_OPTIONS.map((cap) => {
+                                  {modelStorages.map((cap) => {
                                     const active = newProdDeviceStorage === cap;
                                     return (
                                       <button
@@ -9040,6 +9072,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                       );
                     } else {
                       const nextModel = toDeviceModel(targetItem.deviceModelType);
+                      const allowedColors = getColorsForDeviceModel(nextModel);
                       window.dispatchEvent(
                         new CustomEvent('ios_trigger_activate_iphone', {
                           detail: {
@@ -9047,7 +9080,8 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                               model: nextModel,
                               color:
                                 targetItem.deviceColor ||
-                                (nextModel === 'iPhone17Air' ? 'skyblue' : 'orange'),
+                                allowedColors[0]?.id ||
+                                'orange',
                               storage: targetItem.deviceStorage || '256GB',
                               sourceStorageItemId: targetItem.id,
                             },

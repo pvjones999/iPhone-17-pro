@@ -270,6 +270,357 @@ const BACK_COLOR_PALETTES: Record<PhoneChassisColor, BackColorPalette> = {
     appleLogoStops: ['#16181c', '#101215', '#0b0c0e'],
     appleLogoStroke: 'rgba(255, 255, 255, 0.05)',
   },
+  deserttitanium: {
+    btnLeftBg: 'linear-gradient(90deg, #f2dfd0 0%, #c8a88d 55%, #846850 100%)',
+    btnRightBg: 'linear-gradient(270deg, #f2dfd0 0%, #c8a88d 55%, #846850 100%)',
+    frameBg:
+      'linear-gradient(90deg, #8b6f57 0%, #f1e1d2 2.4%, #c7a98f 5.2%, #e6d2bf 14%, #eddcc9 50%, #e4cfbc 86%, #c5a68c 94.8%, #f1e0d0 97.6%, #826750 100%)',
+    frameShadow:
+      '0 28px 80px rgba(0,0,0,0.84), inset 0 2.5px 4px rgba(255, 248, 240, 0.9), inset 0 -3px 6px rgba(124, 96, 72, 0.52), inset 2px 0 3px rgba(252, 240, 228, 0.78), inset -2px 0 4px rgba(120, 92, 68, 0.48)',
+    topSheenBg:
+      'linear-gradient(180deg, rgba(255, 248, 242, 0.52) 0%, rgba(242, 225, 208, 0.1) 55%, rgba(242,225,208,0) 100%)',
+    bottomSheenBg:
+      'linear-gradient(0deg, rgba(132, 102, 78, 0.28) 0%, rgba(164, 134, 108, 0.05) 60%, rgba(164,134,108,0) 100%)',
+    antennaLeftBg:
+      'linear-gradient(90deg, rgba(146, 118, 94, 0.65) 0%, rgba(190, 162, 138, 0.35) 100%)',
+    antennaRightBg:
+      'linear-gradient(270deg, rgba(138, 110, 86, 0.68) 0%, rgba(184, 156, 132, 0.35) 100%)',
+    plateauBg:
+      'linear-gradient(142deg, #f3e4d6 0%, #e7d4c2 48%, #d9c2ae 100%)',
+    plateauShadow:
+      '2px 5px 14px rgba(102, 78, 56, 0.22), 5px 10px 22px rgba(92, 70, 50, 0.12), inset 1.5px 2px 4px rgba(255, 250, 245, 0.88), inset -1.5px -2px 4px rgba(154, 126, 102, 0.28)',
+    lensRingBg:
+      'linear-gradient(138deg, #fff5ec 0%, #dec4ac 24%, #b39276 56%, #7d6048 84%, #543e2d 100%)',
+    lensRingShadow:
+      '2px 5px 11px rgba(66, 48, 32, 0.42), 5px 9px 18px rgba(56, 40, 26, 0.2), inset 1.5px 1.5px 2px rgba(255, 248, 240, 0.9), inset -1.5px -1.5px 2.5px rgba(82, 62, 46, 0.5)',
+    flashOuterRingShadow:
+      'inset 0 1.5px 3px rgba(104, 82, 64, 0.26), inset 0 -1px 2px rgba(255, 248, 242, 0.78), 0 0 0 0.75px rgba(164, 138, 114, 0.28)',
+    micBevelBg:
+      'linear-gradient(135deg, rgba(110, 86, 66, 0.52) 0%, rgba(166, 138, 114, 0.3) 48%, rgba(255, 248, 242, 0.86) 100%)',
+    micHoleBg: '#2e241b',
+    micHoleShadow:
+      'inset 0 0.8px 1.2px rgba(0,0,0,0.86), 0.5px 0.5px 0.8px rgba(255, 248, 242, 0.82)',
+    glassPanelBg:
+      'radial-gradient(circle at 38% 28%, #f0e1d3 0%, #e4d0bd 48%, #d7bfaa 100%)',
+    glassPanelShadow:
+      'inset 0 1.5px 2px rgba(255, 248, 242, 0.72), inset 0 -1.5px 2px rgba(144, 116, 92, 0.22), 0 0 0 1px rgba(148, 120, 96, 0.24)',
+    glassGrainBg:
+      'radial-gradient(circle at 50% 40%, rgba(255, 248, 242, 0.24) 0%, rgba(255, 248, 242, 0) 68%)',
+    appleLogoStops: ['#d4bda9', '#c7ae98', '#ba9f88'],
+    appleLogoStroke: 'rgba(255, 246, 238, 0.32)',
+  },
+  naturaltitanium: {
+    btnLeftBg: 'linear-gradient(90deg, #efeee9 0%, #b5b2a8 55%, #6e6c64 100%)',
+    btnRightBg: 'linear-gradient(270deg, #efeee9 0%, #b5b2a8 55%, #6e6c64 100%)',
+    frameBg:
+      'linear-gradient(90deg, #747269 0%, #edede7 2.4%, #b6b3aa 5.2%, #dad9d1 14%, #e2e1da 50%, #d8d7cf 86%, #b4b1a8 94.8%, #ecece6 97.6%, #6d6b62 100%)',
+    frameShadow:
+      '0 28px 80px rgba(0,0,0,0.84), inset 0 2.5px 4px rgba(255, 255, 250, 0.88), inset 0 -3px 6px rgba(88, 86, 78, 0.52), inset 2px 0 3px rgba(246, 246, 240, 0.74), inset -2px 0 4px rgba(84, 82, 74, 0.48)',
+    topSheenBg:
+      'linear-gradient(180deg, rgba(255, 255, 252, 0.52) 0%, rgba(236, 235, 228, 0.1) 55%, rgba(236,235,228,0) 100%)',
+    bottomSheenBg:
+      'linear-gradient(0deg, rgba(98, 96, 88, 0.28) 0%, rgba(132, 130, 122, 0.05) 60%, rgba(132,130,122,0) 100%)',
+    antennaLeftBg:
+      'linear-gradient(90deg, rgba(114, 112, 104, 0.65) 0%, rgba(154, 152, 144, 0.35) 100%)',
+    antennaRightBg:
+      'linear-gradient(270deg, rgba(108, 106, 98, 0.68) 0%, rgba(148, 146, 138, 0.35) 100%)',
+    plateauBg:
+      'linear-gradient(142deg, #ebebe5 0%, #dcdbd3 48%, #cecdc4 100%)',
+    plateauShadow:
+      '2px 5px 14px rgba(62, 60, 52, 0.2), 5px 10px 22px rgba(62, 60, 52, 0.11), inset 1.5px 2px 4px rgba(255, 255, 252, 0.85), inset -1.5px -2px 4px rgba(122, 120, 112, 0.26)',
+    lensRingBg:
+      'linear-gradient(138deg, #fafaf7 0%, #d2d0c8 24%, #9c9990 56%, #6a6860 84%, #46443e 100%)',
+    lensRingShadow:
+      '2px 5px 11px rgba(42, 40, 34, 0.4), 5px 9px 18px rgba(42, 40, 34, 0.2), inset 1.5px 1.5px 2px rgba(255, 255, 250, 0.9), inset -1.5px -1.5px 2.5px rgba(68, 66, 58, 0.48)',
+    flashOuterRingShadow:
+      'inset 0 1.5px 3px rgba(78, 76, 68, 0.26), inset 0 -1px 2px rgba(255, 255, 250, 0.78), 0 0 0 0.75px rgba(134, 132, 124, 0.28)',
+    micBevelBg:
+      'linear-gradient(135deg, rgba(74, 72, 64, 0.52) 0%, rgba(128, 126, 118, 0.3) 48%, rgba(255, 255, 250, 0.86) 100%)',
+    micHoleBg: '#22211e',
+    micHoleShadow:
+      'inset 0 0.8px 1.2px rgba(0,0,0,0.88), 0.5px 0.5px 0.8px rgba(255, 255, 250, 0.82)',
+    glassPanelBg:
+      'radial-gradient(circle at 38% 28%, #e6e5df 0%, #d7d6ce 48%, #c9c8bf 100%)',
+    glassPanelShadow:
+      'inset 0 1.5px 2px rgba(255, 255, 250, 0.7), inset 0 -1.5px 2px rgba(114, 112, 104, 0.22), 0 0 0 1px rgba(124, 122, 114, 0.24)',
+    glassGrainBg:
+      'radial-gradient(circle at 50% 40%, rgba(255, 255, 250, 0.24) 0%, rgba(255, 255, 250, 0) 68%)',
+    appleLogoStops: ['#bebdb4', '#b1b0a7', '#a4a399'],
+    appleLogoStroke: 'rgba(255, 255, 250, 0.34)',
+  },
+  whitetitanium: {
+    btnLeftBg: 'linear-gradient(90deg, #ffffff 0%, #dee2ea 55%, #9ca3af 100%)',
+    btnRightBg: 'linear-gradient(270deg, #ffffff 0%, #dee2ea 55%, #9ca3af 100%)',
+    frameBg:
+      'linear-gradient(90deg, #989fa9 0%, #ffffff 2.4%, #dce0e8 5.2%, #f4f5f8 14%, #fcfcfd 50%, #f2f4f7 86%, #d8dce4 94.8%, #ffffff 97.6%, #8d949e 100%)',
+    frameShadow:
+      '0 28px 80px rgba(0,0,0,0.8), inset 0 2.5px 4px rgba(255, 255, 255, 0.96), inset 0 -3px 6px rgba(108, 116, 130, 0.42), inset 2px 0 3px rgba(255, 255, 255, 0.86), inset -2px 0 4px rgba(104, 112, 126, 0.4)',
+    topSheenBg:
+      'linear-gradient(180deg, rgba(255, 255, 255, 0.65) 0%, rgba(240, 244, 250, 0.14) 55%, rgba(240,244,250,0) 100%)',
+    bottomSheenBg:
+      'linear-gradient(0deg, rgba(124, 132, 148, 0.22) 0%, rgba(164, 172, 188, 0.04) 60%, rgba(164,172,188,0) 100%)',
+    antennaLeftBg:
+      'linear-gradient(90deg, rgba(132, 140, 154, 0.58) 0%, rgba(176, 184, 198, 0.32) 100%)',
+    antennaRightBg:
+      'linear-gradient(270deg, rgba(124, 132, 146, 0.62) 0%, rgba(170, 178, 192, 0.32) 100%)',
+    plateauBg:
+      'linear-gradient(142deg, #ffffff 0%, #f5f6f9 48%, #ebedf2 100%)',
+    plateauShadow:
+      '2px 5px 14px rgba(74, 84, 102, 0.16), 4px 8px 20px rgba(74, 84, 102, 0.09), inset 1.5px 2px 4px rgba(255, 255, 255, 0.96), inset -1.5px -2px 4px rgba(160, 170, 188, 0.22)',
+    lensRingBg:
+      'linear-gradient(138deg, #ffffff 0%, #eceff5 24%, #c7cdd8 56%, #949ca9 84%, #6e7684 100%)',
+    lensRingShadow:
+      '2px 5px 11px rgba(42, 48, 60, 0.34), 5px 9px 18px rgba(42, 48, 60, 0.16), inset 1.5px 1.5px 2px rgba(255, 255, 255, 0.96), inset -1.5px -1.5px 2.5px rgba(84, 92, 106, 0.42)',
+    flashOuterRingShadow:
+      'inset 0 1.5px 3px rgba(86, 94, 110, 0.22), inset 0 -1px 2px rgba(255, 255, 255, 0.85), 0 0 0 0.75px rgba(154, 162, 178, 0.28)',
+    micBevelBg:
+      'linear-gradient(135deg, rgba(84, 92, 108, 0.48) 0%, rgba(142, 150, 166, 0.28) 48%, rgba(255, 255, 255, 0.92) 100%)',
+    micHoleBg: '#2b303a',
+    micHoleShadow:
+      'inset 0 0.8px 1.2px rgba(0,0,0,0.82), 0.5px 0.5px 0.8px rgba(255, 255, 255, 0.88)',
+    glassPanelBg:
+      'radial-gradient(circle at 38% 28%, #ffffff 0%, #f6f7fa 48%, #edeff4 100%)',
+    glassPanelShadow:
+      'inset 0 1.5px 2px rgba(255, 255, 255, 0.88), inset 0 -1.5px 2px rgba(148, 158, 176, 0.16), 0 0 0 1px rgba(156, 166, 184, 0.22)',
+    glassGrainBg:
+      'radial-gradient(circle at 50% 40%, rgba(255, 255, 255, 0.48) 0%, rgba(255, 255, 255, 0) 68%)',
+    appleLogoStops: ['#eaecef', '#e1e4e9', '#d7dbe2'],
+    appleLogoStroke: 'rgba(196, 204, 218, 0.34)',
+  },
+  blacktitanium: {
+    btnLeftBg: 'linear-gradient(90deg, #52545b 0%, #24262b 55%, #0a0b0d 100%)',
+    btnRightBg: 'linear-gradient(270deg, #52545b 0%, #24262b 55%, #0a0b0d 100%)',
+    frameBg:
+      'linear-gradient(90deg, #0b0c0e 0%, #52545c 2.4%, #24262b 5.4%, #36383e 14%, #3c3e44 50%, #34363c 86%, #222429 94.6%, #50525a 97.6%, #0a0b0d 100%)',
+    frameShadow:
+      '0 28px 80px rgba(0,0,0,0.92), inset 0 2.5px 4px rgba(255, 255, 255, 0.24), inset 0 -4px 8px rgba(0, 0, 0, 0.9), inset 2px 0 3px rgba(255, 255, 255, 0.18), inset -2px 0 4px rgba(0, 0, 0, 0.85)',
+    topSheenBg:
+      'linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 55%, rgba(255,255,255,0) 100%)',
+    bottomSheenBg:
+      'linear-gradient(0deg, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0.06) 60%, rgba(0,0,0,0) 100%)',
+    antennaLeftBg:
+      'linear-gradient(90deg, rgba(16, 17, 20, 0.85) 0%, rgba(44, 46, 52, 0.5) 100%)',
+    antennaRightBg:
+      'linear-gradient(270deg, rgba(14, 15, 18, 0.88) 0%, rgba(40, 42, 48, 0.5) 100%)',
+    plateauBg:
+      'linear-gradient(148deg, #2b2d32 0%, #1d1f23 48%, #15161a 100%)',
+    plateauShadow:
+      '2px 6px 18px rgba(0, 0, 0, 0.58), 0 2px 6px rgba(0, 0, 0, 0.4), inset 1px 1.5px 2.5px rgba(255, 255, 255, 0.14), inset -1.5px -1.5px 3px rgba(0, 0, 0, 0.72)',
+    lensRingBg:
+      'linear-gradient(138deg, #565962 0%, #282a30 24%, #16171b 56%, #090a0c 84%, #030304 100%)',
+    lensRingShadow:
+      '2px 5px 12px rgba(0, 0, 0, 0.78), 5px 9px 18px rgba(0, 0, 0, 0.45), inset 1.2px 1.2px 2px rgba(255, 255, 255, 0.24), inset -1.2px -1.2px 2px rgba(0, 0, 0, 0.9)',
+    flashOuterRingShadow:
+      'inset 0 1.5px 3px rgba(0, 0, 0, 0.55), inset 0 -1px 2px rgba(255, 255, 255, 0.18), 0 0 0 0.75px rgba(255, 255, 255, 0.1)',
+    micBevelBg:
+      'linear-gradient(135deg, rgba(6, 7, 8, 0.85) 0%, rgba(32, 34, 38, 0.45) 48%, rgba(120, 124, 134, 0.42) 100%)',
+    micHoleBg: '#23252a',
+    micHoleShadow:
+      'inset 0 0.8px 1.2px rgba(0,0,0,0.95), 0.5px 0.5px 0.8px rgba(255, 255, 255, 0.18)',
+    glassPanelBg:
+      'radial-gradient(circle at 40% 30%, #54565c 0%, #44464b 48%, #36383c 100%)',
+    glassPanelShadow:
+      'inset 0 1.5px 2px rgba(255, 255, 255, 0.12), inset 0 -1.5px 2px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(18, 19, 22, 0.7)',
+    glassGrainBg:
+      'radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 68%)',
+    appleLogoStops: ['#1b1c20', '#141518', '#0e0f11'],
+    appleLogoStroke: 'rgba(255, 255, 255, 0.06)',
+  },
+  ultramarine: {
+    btnLeftBg: 'linear-gradient(90deg, #b5c2ff 0%, #6476ef 55%, #2f3db5 100%)',
+    btnRightBg: 'linear-gradient(270deg, #b5c2ff 0%, #6476ef 55%, #2f3db5 100%)',
+    frameBg:
+      'linear-gradient(90deg, #3240b8 0%, #99a8ff 3.2%, #7d8ef8 7.5%, #6d7ff3 24%, #6476ee 52%, #596be6 82%, #495ad6 93%, #90a0fd 97.2%, #2936a4 100%)',
+    frameShadow:
+      '0 28px 80px rgba(0,0,0,0.85), inset 0 3px 5px rgba(212, 220, 255, 0.8), inset 0 -4px 8px rgba(24, 34, 128, 0.68), inset 2px 0 4px rgba(196, 206, 255, 0.55), inset -2px 0 5px rgba(24, 34, 128, 0.5)',
+    topSheenBg:
+      'linear-gradient(180deg, rgba(216, 224, 255, 0.42) 0%, rgba(154, 170, 255, 0.08) 55%, rgba(154,170,255,0) 100%)',
+    bottomSheenBg:
+      'linear-gradient(0deg, rgba(28, 38, 132, 0.36) 0%, rgba(45, 58, 166, 0.06) 60%, rgba(45,58,166,0) 100%)',
+    antennaLeftBg:
+      'linear-gradient(90deg, rgba(42, 54, 162, 0.72) 0%, rgba(74, 88, 208, 0.42) 100%)',
+    antennaRightBg:
+      'linear-gradient(270deg, rgba(38, 50, 154, 0.75) 0%, rgba(68, 82, 202, 0.42) 100%)',
+    plateauBg:
+      'linear-gradient(148deg, #4353e4 0%, #3443d4 50%, #2633b8 100%)',
+    plateauShadow:
+      '2px 6px 16px rgba(18, 24, 108, 0.38), 5px 10px 24px rgba(16, 22, 98, 0.2), inset 1.5px 2px 4px rgba(146, 160, 255, 0.55), inset -1.5px -2px 4px rgba(22, 30, 124, 0.42)',
+    lensRingBg:
+      'linear-gradient(138deg, #a6b4ff 0%, #5869ee 24%, #3545cf 56%, #202d9e 84%, #151e73 100%)',
+    lensRingShadow:
+      '2px 5px 12px rgba(12, 18, 86, 0.55), 4px 8px 16px rgba(10, 16, 74, 0.3), inset 1.2px 1.2px 2px rgba(180, 192, 255, 0.65), inset -1.2px -1.2px 2px rgba(18, 24, 96, 0.65)',
+    flashOuterRingShadow:
+      'inset 0 1.5px 3px rgba(32, 44, 138, 0.32), inset 0 -1px 2px rgba(214, 222, 255, 0.5), 0 0 0 0.75px rgba(68, 82, 212, 0.26)',
+    micBevelBg:
+      'linear-gradient(135deg, rgba(16, 24, 104, 0.62) 0%, rgba(42, 54, 168, 0.35) 48%, rgba(166, 180, 255, 0.7) 100%)',
+    micHoleBg: '#0c124a',
+    micHoleShadow:
+      'inset 0 0.8px 1.2px rgba(0,0,0,0.92), 0.5px 0.5px 0.8px rgba(178, 190, 255, 0.65)',
+    glassPanelBg:
+      'linear-gradient(172deg, #8e9df8 0%, #7d8ef3 48%, #6d7eeb 100%)',
+    glassPanelShadow:
+      'inset 0 1.5px 2px rgba(208, 216, 255, 0.44), inset 0 -1.5px 2px rgba(42, 54, 168, 0.24), 0 0 0 1px rgba(56, 68, 190, 0.26)',
+    glassGrainBg:
+      'radial-gradient(circle at 50% 35%, rgba(208, 216, 255, 0.16) 0%, rgba(208, 216, 255, 0) 68%)',
+    appleLogoStops: ['#5c6de4', '#5061da', '#4555cf'],
+    appleLogoStroke: 'rgba(182, 194, 255, 0.25)',
+  },
+  teal: {
+    btnLeftBg: 'linear-gradient(90deg, #b8ece7 0%, #5cb5ae 55%, #1d645f 100%)',
+    btnRightBg: 'linear-gradient(270deg, #b8ece7 0%, #5cb5ae 55%, #1d645f 100%)',
+    frameBg:
+      'linear-gradient(90deg, #216e68 0%, #aee8e2 3.2%, #86d3cc 7.5%, #75c6bf 24%, #6abcb5 52%, #5cb0a9 82%, #4c9f98 93%, #a2e2dc 97.2%, #195b56 100%)',
+    frameShadow:
+      '0 28px 80px rgba(0,0,0,0.85), inset 0 3px 5px rgba(220, 250, 246, 0.8), inset 0 -4px 8px rgba(14, 72, 68, 0.66), inset 2px 0 4px rgba(204, 244, 240, 0.55), inset -2px 0 5px rgba(14, 72, 68, 0.48)',
+    topSheenBg:
+      'linear-gradient(180deg, rgba(220, 250, 246, 0.44) 0%, rgba(164, 228, 222, 0.1) 55%, rgba(164,228,222,0) 100%)',
+    bottomSheenBg:
+      'linear-gradient(0deg, rgba(18, 78, 74, 0.34) 0%, rgba(36, 118, 112, 0.06) 60%, rgba(36,118,112,0) 100%)',
+    antennaLeftBg:
+      'linear-gradient(90deg, rgba(24, 96, 90, 0.68) 0%, rgba(56, 148, 140, 0.38) 100%)',
+    antennaRightBg:
+      'linear-gradient(270deg, rgba(20, 88, 82, 0.72) 0%, rgba(50, 142, 134, 0.38) 100%)',
+    plateauBg:
+      'linear-gradient(148deg, #1b7878 0%, #136062 50%, #0b494b 100%)',
+    plateauShadow:
+      '2px 6px 16px rgba(8, 52, 52, 0.38), 5px 10px 24px rgba(6, 46, 46, 0.2), inset 1.5px 2px 4px rgba(134, 222, 218, 0.42), inset -1.5px -2px 4px rgba(6, 44, 44, 0.45)',
+    lensRingBg:
+      'linear-gradient(138deg, #8edbd6 0%, #2b8b8a 24%, #136061 56%, #0a4244 84%, #052c2d 100%)',
+    lensRingShadow:
+      '2px 5px 12px rgba(4, 38, 38, 0.55), 4px 8px 16px rgba(4, 34, 34, 0.28), inset 1.2px 1.2px 2px rgba(176, 238, 234, 0.55), inset -1.2px -1.2px 2px rgba(4, 34, 34, 0.65)',
+    flashOuterRingShadow:
+      'inset 0 1.5px 3px rgba(24, 92, 88, 0.28), inset 0 -1px 2px rgba(220, 250, 246, 0.55), 0 0 0 0.75px rgba(48, 136, 130, 0.26)',
+    micBevelBg:
+      'linear-gradient(135deg, rgba(6, 48, 48, 0.62) 0%, rgba(24, 96, 96, 0.35) 48%, rgba(154, 226, 222, 0.68) 100%)',
+    micHoleBg: '#062829',
+    micHoleShadow:
+      'inset 0 0.8px 1.2px rgba(0,0,0,0.92), 0.5px 0.5px 0.8px rgba(164, 232, 228, 0.6)',
+    glassPanelBg:
+      'linear-gradient(172deg, #98dad7 0%, #86ceca 48%, #75c1bd 100%)',
+    glassPanelShadow:
+      'inset 0 1.5px 2px rgba(218, 248, 244, 0.46), inset 0 -1.5px 2px rgba(28, 102, 98, 0.22), 0 0 0 1px rgba(42, 128, 122, 0.24)',
+    glassGrainBg:
+      'radial-gradient(circle at 50% 35%, rgba(218, 248, 244, 0.18) 0%, rgba(218, 248, 244, 0) 68%)',
+    appleLogoStops: ['#5aaea9', '#4fa39e', '#449792'],
+    appleLogoStroke: 'rgba(186, 238, 234, 0.26)',
+  },
+  pink: {
+    btnLeftBg: 'linear-gradient(90deg, #ffd1ee 0%, #e474bc 55%, #8f2d6c 100%)',
+    btnRightBg: 'linear-gradient(270deg, #ffd1ee 0%, #e474bc 55%, #8f2d6c 100%)',
+    frameBg:
+      'linear-gradient(90deg, #993474 0%, #ffbbe6 3.2%, #f190cd 7.5%, #e97ec1 24%, #e273b9 52%, #d865ae 82%, #c9559f 93%, #ffb2e2 97.2%, #862964 100%)',
+    frameShadow:
+      '0 28px 80px rgba(0,0,0,0.85), inset 0 3px 5px rgba(255, 224, 244, 0.82), inset 0 -4px 8px rgba(114, 28, 82, 0.65), inset 2px 0 4px rgba(255, 212, 240, 0.56), inset -2px 0 5px rgba(110, 26, 78, 0.48)',
+    topSheenBg:
+      'linear-gradient(180deg, rgba(255, 226, 245, 0.45) 0%, rgba(246, 178, 220, 0.1) 55%, rgba(246,178,220,0) 100%)',
+    bottomSheenBg:
+      'linear-gradient(0deg, rgba(124, 34, 90, 0.34) 0%, rgba(168, 62, 128, 0.06) 60%, rgba(168,62,128,0) 100%)',
+    antennaLeftBg:
+      'linear-gradient(90deg, rgba(142, 46, 106, 0.66) 0%, rgba(198, 96, 160, 0.38) 100%)',
+    antennaRightBg:
+      'linear-gradient(270deg, rgba(134, 40, 98, 0.7) 0%, rgba(190, 88, 152, 0.38) 100%)',
+    plateauBg:
+      'linear-gradient(148deg, #c2398a 0%, #a2226d 50%, #831555 100%)',
+    plateauShadow:
+      '2px 6px 16px rgba(96, 14, 62, 0.36), 5px 10px 24px rgba(84, 12, 54, 0.2), inset 1.5px 2px 4px rgba(255, 176, 224, 0.48), inset -1.5px -2px 4px rgba(84, 12, 54, 0.42)',
+    lensRingBg:
+      'linear-gradient(138deg, #ffbce6 0%, #cc4a97 24%, #9c2069 56%, #6e1047 84%, #4b082f 100%)',
+    lensRingShadow:
+      '2px 5px 12px rgba(72, 10, 46, 0.52), 4px 8px 16px rgba(64, 8, 40, 0.28), inset 1.2px 1.2px 2px rgba(255, 206, 236, 0.62), inset -1.2px -1.2px 2px rgba(68, 10, 44, 0.62)',
+    flashOuterRingShadow:
+      'inset 0 1.5px 3px rgba(138, 42, 100, 0.28), inset 0 -1px 2px rgba(255, 224, 244, 0.56), 0 0 0 0.75px rgba(184, 72, 140, 0.25)',
+    micBevelBg:
+      'linear-gradient(135deg, rgba(84, 14, 56, 0.62) 0%, rgba(146, 36, 100, 0.35) 48%, rgba(255, 182, 228, 0.68) 100%)',
+    micHoleBg: '#3a0826',
+    micHoleShadow:
+      'inset 0 0.8px 1.2px rgba(0,0,0,0.92), 0.5px 0.5px 0.8px rgba(255, 192, 232, 0.62)',
+    glassPanelBg:
+      'linear-gradient(172deg, #f3a6d8 0%, #ec92cd 48%, #e37ec1 100%)',
+    glassPanelShadow:
+      'inset 0 1.5px 2px rgba(255, 220, 242, 0.48), inset 0 -1.5px 2px rgba(154, 48, 114, 0.22), 0 0 0 1px rgba(174, 62, 132, 0.24)',
+    glassGrainBg:
+      'radial-gradient(circle at 50% 35%, rgba(255, 220, 242, 0.18) 0%, rgba(255, 220, 242, 0) 68%)',
+    appleLogoStops: ['#da6cb3', '#ce5ca5', '#c14d98'],
+    appleLogoStroke: 'rgba(255, 200, 236, 0.28)',
+  },
+  white: {
+    btnLeftBg: 'linear-gradient(90deg, #ffffff 0%, #dde2ea 55%, #9ca4b2 100%)',
+    btnRightBg: 'linear-gradient(270deg, #ffffff 0%, #dde2ea 55%, #9ca4b2 100%)',
+    frameBg:
+      'linear-gradient(90deg, #98a0ae 0%, #ffffff 2.4%, #dce1ea 5.2%, #f5f7fa 14%, #fcfdfe 50%, #f3f5f9 86%, #d9dee7 94.8%, #ffffff 97.6%, #8e96a4 100%)',
+    frameShadow:
+      '0 28px 80px rgba(0,0,0,0.8), inset 0 2.5px 4px rgba(255, 255, 255, 0.96), inset 0 -3px 6px rgba(108, 116, 132, 0.42), inset 2px 0 3px rgba(255, 255, 255, 0.86), inset -2px 0 4px rgba(104, 112, 128, 0.4)',
+    topSheenBg:
+      'linear-gradient(180deg, rgba(255, 255, 255, 0.65) 0%, rgba(240, 244, 250, 0.14) 55%, rgba(240,244,250,0) 100%)',
+    bottomSheenBg:
+      'linear-gradient(0deg, rgba(124, 132, 148, 0.22) 0%, rgba(164, 172, 188, 0.04) 60%, rgba(164,172,188,0) 100%)',
+    antennaLeftBg:
+      'linear-gradient(90deg, rgba(132, 140, 154, 0.58) 0%, rgba(176, 184, 198, 0.32) 100%)',
+    antennaRightBg:
+      'linear-gradient(270deg, rgba(124, 132, 146, 0.62) 0%, rgba(170, 178, 192, 0.32) 100%)',
+    plateauBg:
+      'linear-gradient(148deg, #edf0f5 0%, #dee2ea 50%, #cfd5e0 100%)',
+    plateauShadow:
+      '2px 5px 14px rgba(74, 84, 102, 0.18), 4px 8px 20px rgba(74, 84, 102, 0.1), inset 1.5px 2px 4px rgba(255, 255, 255, 0.94), inset -1.5px -2px 4px rgba(148, 158, 176, 0.26)',
+    lensRingBg:
+      'linear-gradient(138deg, #ffffff 0%, #e4e8f0 24%, #bfc6d2 56%, #8e96a4 84%, #68707e 100%)',
+    lensRingShadow:
+      '2px 5px 11px rgba(42, 48, 60, 0.34), 5px 9px 18px rgba(42, 48, 60, 0.16), inset 1.5px 1.5px 2px rgba(255, 255, 255, 0.96), inset -1.5px -1.5px 2.5px rgba(84, 92, 106, 0.42)',
+    flashOuterRingShadow:
+      'inset 0 1.5px 3px rgba(86, 94, 110, 0.22), inset 0 -1px 2px rgba(255, 255, 255, 0.85), 0 0 0 0.75px rgba(154, 162, 178, 0.28)',
+    micBevelBg:
+      'linear-gradient(135deg, rgba(84, 92, 108, 0.48) 0%, rgba(142, 150, 166, 0.28) 48%, rgba(255, 255, 255, 0.92) 100%)',
+    micHoleBg: '#2b303a',
+    micHoleShadow:
+      'inset 0 0.8px 1.2px rgba(0,0,0,0.82), 0.5px 0.5px 0.8px rgba(255, 255, 255, 0.88)',
+    glassPanelBg:
+      'linear-gradient(174deg, #fcfdfe 0%, #f5f7fa 48%, #edf0f5 100%)',
+    glassPanelShadow:
+      'inset 0 1.5px 2px rgba(255, 255, 255, 0.88), inset 0 -1.5px 2px rgba(148, 158, 176, 0.16), 0 0 0 1px rgba(156, 166, 184, 0.22)',
+    glassGrainBg:
+      'radial-gradient(circle at 50% 40%, rgba(255, 255, 255, 0.48) 0%, rgba(255, 255, 255, 0) 68%)',
+    appleLogoStops: ['#e8ebf1', '#dfe3ea', '#d6dbe3'],
+    appleLogoStroke: 'rgba(196, 204, 218, 0.34)',
+  },
+  black: {
+    btnLeftBg: 'linear-gradient(90deg, #4b4d53 0%, #202226 55%, #090a0c 100%)',
+    btnRightBg: 'linear-gradient(270deg, #4b4d53 0%, #202226 55%, #090a0c 100%)',
+    frameBg:
+      'linear-gradient(90deg, #090a0c 0%, #4b4d54 2.4%, #202226 5.4%, #2f3135 14%, #333539 50%, #2d2f33 86%, #1f2125 94.6%, #494b52 97.6%, #08090b 100%)',
+    frameShadow:
+      '0 28px 80px rgba(0,0,0,0.92), inset 0 2.5px 4px rgba(255, 255, 255, 0.24), inset 0 -4px 8px rgba(0, 0, 0, 0.9), inset 2px 0 3px rgba(255, 255, 255, 0.18), inset -2px 0 4px rgba(0, 0, 0, 0.85)',
+    topSheenBg:
+      'linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 55%, rgba(255,255,255,0) 100%)',
+    bottomSheenBg:
+      'linear-gradient(0deg, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0.06) 60%, rgba(0,0,0,0) 100%)',
+    antennaLeftBg:
+      'linear-gradient(90deg, rgba(16, 17, 20, 0.85) 0%, rgba(42, 44, 48, 0.5) 100%)',
+    antennaRightBg:
+      'linear-gradient(270deg, rgba(14, 15, 18, 0.88) 0%, rgba(38, 40, 44, 0.5) 100%)',
+    plateauBg:
+      'linear-gradient(148deg, #1a1c20 0%, #111317 50%, #0b0c0f 100%)',
+    plateauShadow:
+      '2px 6px 18px rgba(0, 0, 0, 0.58), 0 2px 6px rgba(0, 0, 0, 0.4), inset 1px 1.5px 2px rgba(255, 255, 255, 0.14), inset -1.5px -2px 3px rgba(0, 0, 0, 0.72)',
+    lensRingBg:
+      'linear-gradient(138deg, #4b4e57 0%, #22242a 24%, #121317 56%, #07080a 84%, #030304 100%)',
+    lensRingShadow:
+      '2px 5px 12px rgba(0, 0, 0, 0.78), 5px 9px 18px rgba(0, 0, 0, 0.45), inset 1.2px 1.2px 2px rgba(255, 255, 255, 0.22), inset -1.2px -1.2px 2px rgba(0, 0, 0, 0.9)',
+    flashOuterRingShadow:
+      'inset 0 1.5px 3px rgba(0, 0, 0, 0.55), inset 0 -1px 2px rgba(255, 255, 255, 0.18), 0 0 0 0.75px rgba(255, 255, 255, 0.1)',
+    micBevelBg:
+      'linear-gradient(135deg, rgba(6, 7, 8, 0.85) 0%, rgba(32, 34, 38, 0.45) 48%, rgba(120, 124, 134, 0.42) 100%)',
+    micHoleBg: '#23252a',
+    micHoleShadow:
+      'inset 0 0.8px 1.2px rgba(0,0,0,0.95), 0.5px 0.5px 0.8px rgba(255, 255, 255, 0.18)',
+    glassPanelBg:
+      'linear-gradient(174deg, #393b40 0%, #303236 46%, #282a2e 100%)',
+    glassPanelShadow:
+      'inset 0 1.5px 2px rgba(255, 255, 255, 0.12), inset 0 -1.5px 2px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(18, 19, 22, 0.7)',
+    glassGrainBg:
+      'radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 68%)',
+    appleLogoStops: ['#16181c', '#101215', '#0a0b0d'],
+    appleLogoStroke: 'rgba(255, 255, 255, 0.05)',
+  },
 };
 
 const CameraLens: React.FC<{
@@ -407,7 +758,9 @@ export const IPhoneBackView: React.FC<IPhoneBackViewProps> = ({
   onFlipToFront,
 }) => {
   const isAir = deviceModel === 'iPhone17Air';
-  const isModernShell = isIPhone17Pro || isAir;
+  const is16Pro = deviceModel === 'iPhone16Pro';
+  const is16Base = deviceModel === 'iPhone16' || deviceModel === 'iPhone16Plus';
+  const isModernShell = deviceModel !== 'standard';
   const lensSize = isModernShell ? 104 : 98;
   const palette = BACK_COLOR_PALETTES[chassisColor] || BACK_COLOR_PALETTES.orange;
   const logoGradId = `iphoneBackAppleLogo_${deviceModel}_${chassisColor}`;
@@ -466,7 +819,359 @@ export const IPhoneBackView: React.FC<IPhoneBackViewProps> = ({
           boxShadow: palette.frameShadow,
         }}
       >
-        {isAir ? (
+        {is16Pro ? (
+          /* ============================================================
+             iPHONE 16 PRO REAR CHASSIS:
+             - Seamless textured matte back glass + centered Apple Logo
+             - Top-left rounded-square triple-camera plateau
+             - True Tone Flash (top-right), LiDAR + Mic pinhole (bottom-right)
+             ============================================================ */
+          <>
+            <div
+              className="absolute inset-[4px] rounded-[58px] overflow-hidden"
+              style={{
+                background: palette.glassPanelBg,
+                boxShadow: palette.glassPanelShadow,
+              }}
+            >
+              <div
+                className="absolute inset-0 pointer-events-none"
+                style={{ background: palette.glassGrainBg }}
+              />
+            </div>
+
+            {/* Subtle top & bottom metallic edge sheen highlights */}
+            <div
+              className="absolute inset-x-0 top-0 h-10 pointer-events-none"
+              style={{ background: palette.topSheenBg }}
+            />
+            <div
+              className="absolute inset-x-0 bottom-0 h-10 pointer-events-none"
+              style={{ background: palette.bottomSheenBg }}
+            />
+
+            {/* 4 Subtle Flush Antenna Bands along outer titanium rails */}
+            <div
+              className="absolute left-0 top-[74px] w-[12px] h-[5px] pointer-events-none"
+              style={{ background: palette.antennaLeftBg }}
+            />
+            <div
+              className="absolute right-0 top-[74px] w-[12px] h-[5px] pointer-events-none"
+              style={{ background: palette.antennaRightBg }}
+            />
+            <div
+              className="absolute left-0 bottom-[82px] w-[12px] h-[5px] pointer-events-none"
+              style={{ background: palette.antennaLeftBg }}
+            />
+            <div
+              className="absolute right-0 bottom-[82px] w-[12px] h-[5px] pointer-events-none"
+              style={{ background: palette.antennaRightBg }}
+            />
+
+            {/* Top-Left Rounded-Square Pro Triple Camera Bump */}
+            <div
+              id="iphone16_pro_camera_bump"
+              className="absolute left-[18px] top-[18px] w-[230px] h-[230px] rounded-[50px]"
+              style={{
+                background: palette.plateauBg,
+                boxShadow: palette.plateauShadow,
+              }}
+            >
+              {/* Fine frosted glass micro-grain */}
+              <svg
+                className="absolute inset-0 w-full h-full opacity-[0.06] pointer-events-none mix-blend-overlay rounded-[50px]"
+                aria-hidden="true"
+              >
+                <filter id={grainFilterId}>
+                  <feTurbulence
+                    type="fractalNoise"
+                    baseFrequency="0.92"
+                    numOctaves="3"
+                    stitchTiles="stitch"
+                  />
+                  <feColorMatrix type="saturate" values="0" />
+                </filter>
+                <rect width="100%" height="100%" filter={`url(#${grainFilterId})`} />
+              </svg>
+
+              {/* Top-Left Lens */}
+              <div className="absolute left-[13px] top-[13px]">
+                <CameraLens
+                  size={96}
+                  apertureSize={26}
+                  ringBg={palette.lensRingBg}
+                  ringShadow={palette.lensRingShadow}
+                />
+              </div>
+
+              {/* Bottom-Left Lens */}
+              <div className="absolute left-[13px] bottom-[13px]">
+                <CameraLens
+                  size={96}
+                  apertureSize={28}
+                  ringBg={palette.lensRingBg}
+                  ringShadow={palette.lensRingShadow}
+                />
+              </div>
+
+              {/* Middle-Right Lens */}
+              <div className="absolute right-[13px] top-1/2 -translate-y-1/2">
+                <CameraLens
+                  size={96}
+                  apertureSize={33}
+                  ringBg={palette.lensRingBg}
+                  ringShadow={palette.lensRingShadow}
+                />
+              </div>
+
+              {/* True Tone Flash — centered directly above middle-right lens */}
+              <div
+                className="absolute right-[43px] top-[15px] w-[36px] h-[36px] rounded-full flex items-center justify-center overflow-hidden transition-all duration-300"
+                style={{
+                  background: isFlashlightOn
+                    ? 'radial-gradient(circle, #ffffff 0%, #fffbeb 55%, #fde68a 100%)'
+                    : 'radial-gradient(circle at 48% 46%, rgba(255, 253, 248, 0.96) 0%, rgba(238, 240, 244, 0.9) 42%, rgba(212, 215, 222, 0.84) 76%, rgba(186, 190, 198, 0.88) 100%)',
+                  boxShadow: isFlashlightOn
+                    ? '0 0 38px 14px rgba(255, 248, 214, 0.92), 0 0 16px 4px rgba(255, 255, 255, 0.95), inset 0 1px 2px #ffffff'
+                    : palette.flashOuterRingShadow,
+                }}
+              >
+                <div
+                  className="absolute inset-[2px] rounded-full pointer-events-none"
+                  style={{
+                    background:
+                      'repeating-radial-gradient(circle at 50% 50%, rgba(255,255,255,0.22) 0px, rgba(255,255,255,0.22) 1.5px, rgba(168,172,180,0.16) 2.5px, rgba(245,245,248,0.18) 4px)',
+                    opacity: isFlashlightOn ? 0.25 : 0.72,
+                  }}
+                />
+                <div
+                  className="w-[18px] h-[18px] rounded-full relative pointer-events-none"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 50% 50%, rgba(255, 253, 246, 0.94) 0%, rgba(244, 243, 242, 0.6) 54%, rgba(220, 221, 226, 0) 100%)',
+                    boxShadow: 'inset 0 0 3px rgba(255,255,255,0.7)',
+                  }}
+                />
+              </div>
+
+              {/* LiDAR Scanner — centered directly below middle-right lens */}
+              <div
+                className="absolute right-[43px] bottom-[15px] w-[36px] h-[36px] rounded-full"
+                style={{
+                  background: '#050505',
+                }}
+              />
+
+              {/* Rear Acoustic Mic Pinhole — beside LiDAR Scanner */}
+              <div
+                className="absolute right-[21px] bottom-[30px] w-[7.5px] h-[7.5px] rounded-full flex items-center justify-center"
+                style={{ background: palette.micBevelBg }}
+              >
+                <div
+                  className="w-[4.5px] h-[4.5px] rounded-full"
+                  style={{
+                    background: palette.micHoleBg,
+                    boxShadow: palette.micHoleShadow,
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Dead-Centered Apple Logo on Seamless Matte Back Glass */}
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <button
+                type="button"
+                onClick={onFlipToFront}
+                aria-label="Flip back to front screen"
+                title="Tap to flip back to front screen"
+                className="pointer-events-auto flex items-center justify-center p-6 rounded-full cursor-pointer active:scale-95 transition-transform focus:outline-none"
+              >
+                <svg viewBox="0 0 384 512" className="w-[84px] h-[100px]" aria-hidden="true">
+                  <defs>
+                    <linearGradient id={logoGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor={palette.appleLogoStops[0]} stopOpacity="0.96" />
+                      <stop offset="55%" stopColor={palette.appleLogoStops[1]} stopOpacity="0.96" />
+                      <stop offset="100%" stopColor={palette.appleLogoStops[2]} stopOpacity="0.96" />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"
+                    fill={`url(#${logoGradId})`}
+                    stroke={palette.appleLogoStroke}
+                    strokeWidth="2.5"
+                  />
+                </svg>
+              </button>
+            </div>
+          </>
+        ) : is16Base ? (
+          /* ============================================================
+             iPHONE 16 & iPHONE 16 PLUS REAR CHASSIS:
+             - Seamless color-infused frosted matte back glass + centered Apple Logo
+             - Top-left vertical pill camera plateau (deeper matching tint)
+             - 2 vertically stacked Camera Lenses + mic dot on inner right edge
+             - True Tone LED Flash flush in back glass to the right of the pill
+             ============================================================ */
+          <>
+            <div
+              className="absolute inset-[4px] rounded-[58px] overflow-hidden"
+              style={{
+                background: palette.glassPanelBg,
+                boxShadow: palette.glassPanelShadow,
+              }}
+            >
+              <div
+                className="absolute inset-0 pointer-events-none"
+                style={{ background: palette.glassGrainBg }}
+              />
+            </div>
+
+            {/* Subtle top & bottom metallic edge sheen highlights */}
+            <div
+              className="absolute inset-x-0 top-0 h-10 pointer-events-none"
+              style={{ background: palette.topSheenBg }}
+            />
+            <div
+              className="absolute inset-x-0 bottom-0 h-10 pointer-events-none"
+              style={{ background: palette.bottomSheenBg }}
+            />
+
+            {/* 4 Subtle Flush Antenna Bands along outer aluminum rails */}
+            <div
+              className="absolute left-0 top-[74px] w-[12px] h-[5px] pointer-events-none"
+              style={{ background: palette.antennaLeftBg }}
+            />
+            <div
+              className="absolute right-0 top-[74px] w-[12px] h-[5px] pointer-events-none"
+              style={{ background: palette.antennaRightBg }}
+            />
+            <div
+              className="absolute left-0 bottom-[82px] w-[12px] h-[5px] pointer-events-none"
+              style={{ background: palette.antennaLeftBg }}
+            />
+            <div
+              className="absolute right-0 bottom-[82px] w-[12px] h-[5px] pointer-events-none"
+              style={{ background: palette.antennaRightBg }}
+            />
+
+            {/* Vertical Pill Dual-Camera Plateau */}
+            <div
+              id="iphone16_camera_pill"
+              className="absolute left-[18px] top-[18px] w-[96px] h-[196px] rounded-full"
+              style={{
+                background: palette.plateauBg,
+                boxShadow: palette.plateauShadow,
+              }}
+            >
+              <svg
+                className="absolute inset-0 w-full h-full opacity-[0.06] pointer-events-none mix-blend-overlay rounded-full"
+                aria-hidden="true"
+              >
+                <filter id={grainFilterId}>
+                  <feTurbulence
+                    type="fractalNoise"
+                    baseFrequency="0.92"
+                    numOctaves="3"
+                    stitchTiles="stitch"
+                  />
+                  <feColorMatrix type="saturate" values="0" />
+                </filter>
+                <rect width="100%" height="100%" filter={`url(#${grainFilterId})`} />
+              </svg>
+
+              {/* Top Vertical Camera Lens */}
+              <div className="absolute left-1/2 -translate-x-1/2 top-[8px]">
+                <CameraLens
+                  size={80}
+                  apertureSize={26}
+                  ringBg={palette.lensRingBg}
+                  ringShadow={palette.lensRingShadow}
+                />
+              </div>
+
+              {/* Bottom Vertical Camera Lens */}
+              <div className="absolute left-1/2 -translate-x-1/2 bottom-[8px]">
+                <CameraLens
+                  size={80}
+                  apertureSize={28}
+                  ringBg={palette.lensRingBg}
+                  ringShadow={palette.lensRingShadow}
+                />
+              </div>
+
+              {/* Mic Pinhole centered vertically on right side of pill */}
+              <div
+                className="absolute right-[5px] top-1/2 -translate-y-1/2 w-[6.5px] h-[6.5px] rounded-full flex items-center justify-center"
+                style={{ background: palette.micBevelBg }}
+              >
+                <div
+                  className="w-[4px] h-[4px] rounded-full"
+                  style={{
+                    background: palette.micHoleBg,
+                    boxShadow: palette.micHoleShadow,
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Flush True Tone LED Flash in Back Glass outside right of pill */}
+            <div
+              className="absolute left-[130px] top-[101px] w-[30px] h-[30px] rounded-full flex items-center justify-center overflow-hidden transition-all duration-300"
+              style={{
+                background: isFlashlightOn
+                  ? 'radial-gradient(circle, #ffffff 0%, #fffbeb 55%, #fde68a 100%)'
+                  : 'radial-gradient(circle at 48% 46%, rgba(255, 253, 248, 0.96) 0%, rgba(238, 240, 244, 0.9) 42%, rgba(212, 215, 222, 0.84) 76%, rgba(186, 190, 198, 0.88) 100%)',
+                boxShadow: isFlashlightOn
+                  ? '0 0 36px 13px rgba(255, 248, 214, 0.92), 0 0 14px 4px rgba(255, 255, 255, 0.95), inset 0 1px 2px #ffffff'
+                  : palette.flashOuterRingShadow,
+              }}
+            >
+              <div
+                className="absolute inset-[2px] rounded-full pointer-events-none"
+                style={{
+                  background:
+                    'repeating-radial-gradient(circle at 50% 50%, rgba(255,255,255,0.22) 0px, rgba(255,255,255,0.22) 1.5px, rgba(168,172,180,0.16) 2.5px, rgba(245,245,248,0.18) 4px)',
+                  opacity: isFlashlightOn ? 0.25 : 0.72,
+                }}
+              />
+              <div
+                className="w-[15px] h-[15px] rounded-full relative pointer-events-none"
+                style={{
+                  background:
+                    'radial-gradient(circle at 50% 50%, rgba(255, 253, 246, 0.94) 0%, rgba(244, 243, 242, 0.6) 54%, rgba(220, 221, 226, 0) 100%)',
+                  boxShadow: 'inset 0 0 3px rgba(255,255,255,0.7)',
+                }}
+              />
+            </div>
+
+            {/* Dead-Centered Apple Logo on Seamless Matte Back Glass */}
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <button
+                type="button"
+                onClick={onFlipToFront}
+                aria-label="Flip back to front screen"
+                title="Tap to flip back to front screen"
+                className="pointer-events-auto flex items-center justify-center p-6 rounded-full cursor-pointer active:scale-95 transition-transform focus:outline-none"
+              >
+                <svg viewBox="0 0 384 512" className="w-[82px] h-[98px]" aria-hidden="true">
+                  <defs>
+                    <linearGradient id={logoGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor={palette.appleLogoStops[0]} stopOpacity="0.96" />
+                      <stop offset="55%" stopColor={palette.appleLogoStops[1]} stopOpacity="0.96" />
+                      <stop offset="100%" stopColor={palette.appleLogoStops[2]} stopOpacity="0.96" />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"
+                    fill={`url(#${logoGradId})`}
+                    stroke={palette.appleLogoStroke}
+                    strokeWidth="2.5"
+                  />
+                </svg>
+              </button>
+            </div>
+          </>
+        ) : isAir ? (
           /* ============================================================
              iPHONE 17 AIR REAR CHASSIS:
              - Continuous frosted matte glass back (no lower Pro cutout)

@@ -1,7 +1,7 @@
 import { getHeavyItem, setHeavyItem } from './db';
 import {
-  IPHONE_17_AIR_COLORS,
-  IPHONE_17_PRO_COLORS,
+  getColorsForDeviceModel,
+  getStorageOptionsForDeviceModel,
   type DeviceStorageCapacity,
   type PhoneChassisColor,
   type ShopitDeviceModelLabel,
@@ -108,15 +108,23 @@ function normalizeProduct(raw: Partial<ShopitProduct> & { id?: string }): Shopit
     : undefined;
   const isUsableDevice = isDevice && deviceUsability === 'usable';
   const modelType: ShopitDeviceModelLabel =
-    raw.deviceModelType === 'iPhone 17 Air' ? 'iPhone 17 Air' : 'iPhone 17 Pro';
-  const allowedColors =
-    modelType === 'iPhone 17 Air' ? IPHONE_17_AIR_COLORS : IPHONE_17_PRO_COLORS;
+    raw.deviceModelType === 'iPhone 16 Pro' ||
+    raw.deviceModelType === 'iPhone 16 Plus' ||
+    raw.deviceModelType === 'iPhone 16' ||
+    raw.deviceModelType === 'iPhone 17 Air' ||
+    raw.deviceModelType === 'iPhone 17 Pro'
+      ? raw.deviceModelType
+      : 'iPhone 17 Pro';
+  const allowedColors = getColorsForDeviceModel(modelType).map((c) => c.id);
   const normalizedColor: PhoneChassisColor =
     raw.deviceColor && allowedColors.includes(raw.deviceColor)
       ? raw.deviceColor
-      : modelType === 'iPhone 17 Air'
-        ? 'skyblue'
-        : 'orange';
+      : allowedColors[0] || 'orange';
+  const allowedStorages = getStorageOptionsForDeviceModel(modelType);
+  const normalizedStorage: DeviceStorageCapacity =
+    raw.deviceStorage && allowedStorages.includes(raw.deviceStorage)
+      ? raw.deviceStorage
+      : allowedStorages[0] || '256GB';
 
   return {
     id: raw.id || `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
@@ -140,10 +148,7 @@ function normalizeProduct(raw: Partial<ShopitProduct> & { id?: string }): Shopit
             ? {
                 deviceModelType: modelType,
                 deviceColor: normalizedColor,
-                deviceStorage:
-                  raw.deviceStorage === '512GB' || raw.deviceStorage === '1TB'
-                    ? raw.deviceStorage
-                    : ('256GB' as const),
+                deviceStorage: normalizedStorage,
               }
             : {}),
         }
@@ -335,6 +340,15 @@ export function readProductImageFileAsDataUrl(file: File, maxDimension = 1200): 
 // =========================================================================
 
 export function formatChassisColorLabel(color?: PhoneChassisColor | string): string {
+  if (color === 'deserttitanium') return 'Desert Titanium';
+  if (color === 'naturaltitanium') return 'Natural Titanium';
+  if (color === 'whitetitanium') return 'White Titanium';
+  if (color === 'blacktitanium') return 'Black Titanium';
+  if (color === 'ultramarine') return 'Ultramarine';
+  if (color === 'teal') return 'Teal';
+  if (color === 'pink') return 'Pink';
+  if (color === 'white') return 'White';
+  if (color === 'black') return 'Black';
   if (color === 'skyblue') return 'Sky Blue';
   if (color === 'silver') return 'Silver';
   if (color === 'lightgold') return 'Light Gold';
