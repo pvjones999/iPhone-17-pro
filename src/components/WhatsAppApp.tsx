@@ -54,6 +54,27 @@ import {
   ToolsWhatsAppAudioBubble,
   ToolsWhatsAppVideoCallBubble,
 } from './ToolsMessageBubbles';
+import {
+  WAStatusItem,
+  WAStatusReplyMeta,
+  WAStatusType,
+  buildStatusReplyMeta,
+  filterActiveStatuses,
+  getOwnerStatusRingState,
+  loadStatusesForAccount,
+  loadStatusesFromIDB,
+  saveStatusesForAccount,
+} from '../lib/whatsappStatus';
+import {
+  WAContactStatusActionModal,
+  WAMyStatusListScreen,
+  WAStatusBottomNav,
+  WAStatusComposerModal,
+  WAStatusReplyBubbleCard,
+  WAStatusRingIcon,
+  WAStatusUpdatesTab,
+  WAStatusViewerModal,
+} from './WhatsAppStatusUI';
 
 interface WhatsAppAppProps {
   systemTime: Date;
@@ -118,6 +139,7 @@ export interface WAMessage {
   status: 'single' | 'double-grey' | 'double-blue';
   reaction?: string;
   replyTo?: WAReplyRef;
+  statusReply?: WAStatusReplyMeta;
   isEdited?: boolean;
   toolAttachment?: ToolsChatAttachment;
 }
@@ -855,6 +877,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
 
   // Navigation & Filter State
   const [activeContactId, setActiveContactId] = useState<string | null>(null);
+  const [activeMainTab, setActiveMainTab] = useState<'chats' | 'updates'>('chats');
   const [filter, setFilter] = useState<ChatFilter>('All');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -883,6 +906,23 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingMessageText, setEditingMessageText] = useState('');
   const [simNowMs, setSimNowMs] = useState<number>(() => getSimulatedTime());
+
+  // WhatsApp Statuses State (auto-expires after 24 simulated hours)
+  const [statuses, setStatuses] = useState<WAStatusItem[]>(() =>
+    loadStatusesForAccount(activeAccountId, getSimulatedTime())
+  );
+  const [showMyStatusList, setShowMyStatusList] = useState(false);
+  const [statusComposerState, setStatusComposerState] = useState<{
+    targetMode: 'me' | 'contact';
+    initialStep?: 'choose_type' | 'text' | 'media';
+  } | null>(null);
+  const [statusViewerState, setStatusViewerState] = useState<{
+    ownerId: string;
+    startStatusId?: string;
+  } | null>(null);
+  const [contactStatusActionModal, setContactStatusActionModal] = useState<
+    'view' | 'like' | 'reply' | null
+  >(null);
   const [confirmDeleteMessage, setConfirmDeleteMessage] = useState<{
     contactId: string;
     message: WAMessage;
@@ -1101,6 +1141,41 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
     } catch {}
   }, [messagesMap, activeAccountId]);
 
+  // Reload & persist WhatsApp statuses per account, pruning expired (>24h) entries
+  useEffect(() => {
+    if (!activeAccountId) {
+      setStatuses([]);
+      return;
+    }
+    const now = getSimulatedTime();
+    setStatuses(loadStatusesForAccount(activeAccountId, now));
+    let cancelled = false;
+    void loadStatusesFromIDB(activeAccountId, now).then((idbStatuses) => {
+      if (cancelled || !idbStatuses || idbStatuses.length === 0) return;
+      setStatuses((prev) => {
+        if (prev.length >= idbStatuses.length) return prev;
+        const existingIds = new Set(prev.map((s) => s.id));
+        const missing = idbStatuses.filter((s) => s && !existingIds.has(s.id));
+        return missing.length > 0 ? filterActiveStatuses([...prev, ...missing], now) : prev;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeAccountId]);
+
+  useEffect(() => {
+    if (!activeAccountId) return;
+    saveStatusesForAccount(activeAccountId, statuses);
+  }, [statuses, activeAccountId]);
+
+  useEffect(() => {
+    setStatuses((prev) => {
+      const next = filterActiveStatuses(prev, simNowMs);
+      return next.length === prev.length ? prev : next;
+    });
+  }, [simNowMs]);
+
   // Self-heal contacts & messages from IndexedDB mirror if localStorage was ever cleared/evicted
   useEffect(() => {
     if (!activeAccountId) return;
@@ -1262,6 +1337,12 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
     if (c.id === activeContactId) return sum;
     return sum + (c.unreadCount || 0);
   }, 0);
+
+  const totalUnreadChats = contacts.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+  const activeStatuses = filterActiveStatuses(statuses, simNowMs);
+  const hasUnviewedContactStatus = contacts.some(
+    (c) => !c.isGroup && getOwnerStatusRingState(activeStatuses, c.id, simNowMs) === 'unviewed'
+  );
 
   // Saved non-group contacts (excludes unsaved group members until saved)
   const savedContacts = contacts.filter((c) => !c.isGroup && !c.isUnsavedMember);
@@ -1737,6 +1818,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
         mimeType?: string;
         durationSec?: number;
         replyTo?: WAReplyRef | null;
+        statusReply?: WAStatusReplyMeta;
         senderContactId?: string;
         senderName?: string;
         senderAvatarMediaId?: string;
@@ -1764,6 +1846,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
         // User sent messages start as single grey tick and stay grey until Spoof opens
         status: sender === 'user' ? 'single' : 'double-blue',
         replyTo: payload.replyTo || undefined,
+        ...(payload.statusReply ? { statusReply: payload.statusReply } : {}),
         ...(payload.toolAttachment ? { toolAttachment: payload.toolAttachment } : {}),
       };
 
@@ -3076,6 +3159,26 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
                       ) : null;
                     })()}
 
+                    {/* Status Reply Quoted Card (matches Screenshots 10, 11, 12) */}
+                    {msg.statusReply && (
+                      <WAStatusReplyBubbleCard
+                        reply={msg.statusReply}
+                        isOwnBubble={isOwn}
+                        darkText={darkText}
+                        onClick={() => {
+                          const exists = activeStatuses.some(
+                            (s) => s.id === msg.statusReply?.statusId
+                          );
+                          if (exists && msg.statusReply) {
+                            setStatusViewerState({
+                              ownerId: msg.statusReply.ownerId,
+                              startStatusId: msg.statusReply.statusId,
+                            });
+                          }
+                        }}
+                      />
+                    )}
+
                     {/* Quoted Reply Block */}
                     {msg.replyTo && (
                       <div
@@ -3382,7 +3485,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
       )}
 
       {/* ==================== VIEW 1: MAIN CHATS LIST ==================== */}
-      {activeAccount && !activeContact && (
+      {activeAccount && !activeContact && activeMainTab === 'chats' && (
         <div className="flex-1 flex flex-col min-h-0">
           {/* Top Header (pt-12 clears Dynamic Island & status bar) */}
           <div
@@ -3697,12 +3800,37 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
                       isDark ? 'hover:bg-white/5 active:bg-white/10' : 'hover:bg-zinc-50 active:bg-zinc-100'
                     }`}
                   >
-                    <WAAvatar
-                      mediaId={c.avatarMediaId}
-                      name={c.name}
-                      isGroup={c.isGroup}
-                      sizeClass="w-12 h-12"
-                    />
+                    {(() => {
+                      const ringState = !c.isGroup
+                        ? getOwnerStatusRingState(activeStatuses, c.id, simNowMs)
+                        : 'none';
+                      const ringClass =
+                        ringState === 'unviewed'
+                          ? 'p-[2px] rounded-full ring-2 ring-[#25D366]'
+                          : ringState === 'viewed'
+                          ? 'p-[2px] rounded-full ring-2 ring-zinc-500'
+                          : '';
+                      return (
+                        <div
+                          className={`shrink-0 ${ringClass}`}
+                          onClick={
+                            ringState !== 'none'
+                              ? (e) => {
+                                  e.stopPropagation();
+                                  setStatusViewerState({ ownerId: c.id });
+                                }
+                              : undefined
+                          }
+                        >
+                          <WAAvatar
+                            mediaId={c.avatarMediaId}
+                            name={c.name}
+                            isGroup={c.isGroup}
+                            sizeClass="w-12 h-12"
+                          />
+                        </div>
+                      );
+                    })()}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1 min-w-0">
@@ -3731,6 +3859,9 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
                             <>
                               {lastMsg?.sender === 'user' &&
                                 renderStatusTicks(lastMsg.status, !isDark)}
+                              {lastMsg?.statusReply && (
+                                <WAStatusRingIcon className="w-3 h-3 text-zinc-400 shrink-0" />
+                              )}
                               <span className="truncate">
                                 {c.isGroup && lastMsg?.sender === 'contact' && lastMsg.senderName
                                   ? `${lastMsg.senderName}: ${getMessagePreviewText(lastMsg)}`
@@ -3751,6 +3882,48 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
               })
             )}
           </div>
+
+          <WAStatusBottomNav
+            activeTab="chats"
+            onSelectTab={setActiveMainTab}
+            totalUnread={totalUnreadChats}
+            hasUnviewedContactStatus={hasUnviewedContactStatus}
+            isDark={isDark}
+          />
+        </div>
+      )}
+
+      {/* ==================== VIEW 1B: UPDATES (STATUS) TAB ==================== */}
+      {activeAccount && !activeContact && activeMainTab === 'updates' && (
+        <div className="flex-1 flex flex-col min-h-0">
+          <WAStatusUpdatesTab
+            isDark={isDark}
+            myProfile={{
+              name: activeAccount.name,
+              avatarMediaId: activeAccount.avatarMediaId,
+            }}
+            contacts={contacts}
+            statuses={activeStatuses}
+            nowMs={simNowMs}
+            onOpenMyStatusList={() => setShowMyStatusList(true)}
+            onOpenAddMyStatus={() =>
+              setStatusComposerState({ targetMode: 'me', initialStep: 'choose_type' })
+            }
+            onOpenAddContactStatus={() =>
+              setStatusComposerState({ targetMode: 'contact', initialStep: 'choose_type' })
+            }
+            onViewOwnerStatuses={(ownerId, startStatusId) =>
+              setStatusViewerState({ ownerId, startStatusId })
+            }
+            onOpenContactAction={(action) => setContactStatusActionModal(action)}
+          />
+          <WAStatusBottomNav
+            activeTab="updates"
+            onSelectTab={setActiveMainTab}
+            totalUnread={totalUnreadChats}
+            hasUnviewedContactStatus={hasUnviewedContactStatus}
+            isDark={isDark}
+          />
         </div>
       )}
 
@@ -6646,6 +6819,223 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
             </div>
           </div>
         </div>
+      )}
+
+      {/* ==================== STATUS OVERLAYS & MODALS ==================== */}
+      {showMyStatusList && (
+        <WAMyStatusListScreen
+          isDark={isDark}
+          statuses={activeStatuses}
+          nowMs={simNowMs}
+          onBack={() => setShowMyStatusList(false)}
+          onViewStatus={(statusId) =>
+            setStatusViewerState({ ownerId: 'me', startStatusId: statusId })
+          }
+          onDeleteStatus={(statusId) => {
+            const target = statuses.find((s) => s.id === statusId);
+            setStatuses((prev) => prev.filter((s) => s.id !== statusId));
+            if (target?.mediaId) {
+              void deleteWAMedia(target.mediaId).catch(() => {});
+            }
+          }}
+          onAddMyStatus={(directType) => {
+            setStatusComposerState({
+              targetMode: 'me',
+              initialStep: directType || 'choose_type',
+            });
+          }}
+        />
+      )}
+
+      {statusComposerState && (
+        <WAStatusComposerModal
+          targetMode={statusComposerState.targetMode}
+          initialStep={statusComposerState.initialStep}
+          contacts={contacts}
+          onClose={() => setStatusComposerState(null)}
+          onPost={async (payload: {
+            ownerId: string;
+            type: WAStatusType;
+            text?: string;
+            caption?: string;
+            file?: File;
+            durationSec?: number;
+            bgColor?: string;
+            fontStyle?: string;
+          }) => {
+            let mediaId: string | undefined;
+            if (payload.file && (payload.type === 'image' || payload.type === 'video')) {
+              const id = `wa_status_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+              await saveWAMedia(id, payload.file);
+              mediaId = id;
+            }
+            const now = getSimulatedTime();
+            const newItem: WAStatusItem = {
+              id: `wa_st_${now}_${Math.random().toString(36).slice(2, 7)}`,
+              ownerId: payload.ownerId,
+              type: payload.type,
+              text: payload.text,
+              caption: payload.caption,
+              mediaId,
+              mimeType: payload.file?.type,
+              durationSec: payload.durationSec,
+              bgColor: payload.bgColor,
+              fontStyle: payload.fontStyle,
+              createdAt: now,
+              views: [],
+              likes: [],
+              replies: [],
+              viewedByMe: payload.ownerId === 'me',
+              likedByMe: false,
+            };
+            setStatuses((prev) => [newItem, ...filterActiveStatuses(prev, now)]);
+            const label =
+              payload.ownerId === 'me'
+                ? 'My status'
+                : contacts.find((c) => c.id === payload.ownerId)?.name || 'Contact';
+            addLog?.(`WhatsApp Status: Posted ${payload.type} status for ${label}`);
+            if (payload.ownerId !== 'me') {
+              onTriggerNotification?.('WhatsApp', label, `Posted a new ${payload.type} status`);
+            }
+          }}
+        />
+      )}
+
+      {statusViewerState && (() => {
+        const ownerId = statusViewerState.ownerId;
+        const ownerStatuses = activeStatuses.filter((s) => s.ownerId === ownerId);
+        const ownerContact =
+          ownerId === 'me' ? null : contacts.find((c) => c.id === ownerId);
+        const ownerName = ownerId === 'me' ? 'My status' : ownerContact?.name || 'Contact';
+        const ownerAvatar =
+          ownerId === 'me' ? activeAccount?.avatarMediaId : ownerContact?.avatarMediaId;
+        if (ownerStatuses.length === 0) return null;
+        return (
+          <WAStatusViewerModal
+            ownerId={ownerId}
+            ownerName={ownerName}
+            ownerAvatarMediaId={ownerAvatar}
+            statuses={ownerStatuses}
+            contacts={contacts}
+            initialStatusId={statusViewerState.startStatusId}
+            nowMs={simNowMs}
+            onClose={() => setStatusViewerState(null)}
+            onMarkViewedByMe={(statusId) => {
+              setStatuses((prev) =>
+                prev.map((s) => (s.id === statusId ? { ...s, viewedByMe: true } : s))
+              );
+            }}
+            onToggleLikeByMe={(statusId) => {
+              setStatuses((prev) =>
+                prev.map((s) => (s.id === statusId ? { ...s, likedByMe: !s.likedByMe } : s))
+              );
+            }}
+            onReplyAsMe={(status, text) => {
+              if (status.ownerId === 'me') return;
+              const owner = contacts.find((c) => c.id === status.ownerId);
+              const meta = buildStatusReplyMeta(status, owner?.name || 'Contact');
+              appendMessage(status.ownerId, 'user', {
+                type: 'text',
+                text,
+                statusReply: meta,
+              });
+              addLog?.(`WhatsApp: Replied to ${owner?.name || 'contact'}'s status`);
+            }}
+            onDeleteStatus={(statusId) => {
+              const target = statuses.find((s) => s.id === statusId);
+              setStatuses((prev) => prev.filter((s) => s.id !== statusId));
+              if (target?.mediaId) {
+                void deleteWAMedia(target.mediaId).catch(() => {});
+              }
+            }}
+            onJumpToChat={(contactId) => {
+              setStatusViewerState(null);
+              setShowMyStatusList(false);
+              setActiveMainTab('chats');
+              handleSelectContact(contactId);
+            }}
+          />
+        );
+      })()}
+
+      {contactStatusActionModal && (
+        <WAContactStatusActionModal
+          action={contactStatusActionModal}
+          contacts={contacts}
+          myStatuses={activeStatuses.filter((s) => s.ownerId === 'me')}
+          nowMs={simNowMs}
+          onClose={() => setContactStatusActionModal(null)}
+          onConfirm={({ action, contactId, statusIds, replyText }) => {
+            const now = getSimulatedTime();
+            const contact = contacts.find((c) => c.id === contactId);
+            if (!contact) return;
+
+            if (action === 'view') {
+              setStatuses((prev) =>
+                prev.map((s) => {
+                  if (!statusIds.includes(s.id)) return s;
+                  if (s.views.some((v) => v.contactId === contactId)) return s;
+                  return {
+                    ...s,
+                    views: [...s.views, { contactId, viewedAt: now }],
+                  };
+                })
+              );
+            } else if (action === 'like') {
+              setStatuses((prev) =>
+                prev.map((s) => {
+                  if (!statusIds.includes(s.id)) return s;
+                  const nextViews = s.views.some((v) => v.contactId === contactId)
+                    ? s.views
+                    : [...s.views, { contactId, viewedAt: now }];
+                  const nextLikes = s.likes.some((l) => l.contactId === contactId)
+                    ? s.likes
+                    : [...s.likes, { contactId, likedAt: now }];
+                  return { ...s, views: nextViews, likes: nextLikes };
+                })
+              );
+            } else if (action === 'reply' && replyText) {
+              const targetStatusId = statusIds[0];
+              const targetStatus = activeStatuses.find((s) => s.id === targetStatusId);
+              if (!targetStatus) return;
+
+              setStatuses((prev) =>
+                prev.map((s) => {
+                  if (s.id !== targetStatusId) return s;
+                  const nextViews = s.views.some((v) => v.contactId === contactId)
+                    ? s.views
+                    : [...s.views, { contactId, viewedAt: now }];
+                  return {
+                    ...s,
+                    views: nextViews,
+                    replies: [
+                      ...s.replies,
+                      {
+                        id: `wa_srep_${now}_${Math.random().toString(36).slice(2, 6)}`,
+                        contactId,
+                        contactName: contact.name,
+                        text: replyText,
+                        createdAt: now,
+                      },
+                    ],
+                  };
+                })
+              );
+
+              appendMessage(
+                contactId,
+                'contact',
+                {
+                  type: 'text',
+                  text: replyText,
+                  statusReply: buildStatusReplyMeta(targetStatus, 'You'),
+                },
+                { markAsUnread: true }
+              );
+              onTriggerNotification?.('WhatsApp', contact.name, `Replied to your status: ${replyText}`);
+            }
+          }}
+        />
       )}
     </div>
   );
