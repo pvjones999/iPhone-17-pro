@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Plus, Trash2, CheckCircle2, Circle, AlertCircle, Sparkles, Send, Play, Pause, SkipForward, SkipBack, Search, RefreshCw, Star, ArrowDown, MapPin, Navigation, MapPinOff, Sun, Eye, Info, Chrome, Globe, Compass, Mail, Heart, Settings, ShieldCheck, HelpCircle, HardDrive, Cpu, Radio, Video, Clock,
@@ -69,6 +69,7 @@ import {
   getAvailableAppStoreCatalogUpdates,
   getICloudAvatar,
   isAppleWelcomeEmail,
+  updateICloudProfileMetadata,
 } from '../lib/icloudSystem';
 import { triggerAgreementDownload, readPolancoInventory } from '../lib/polanco';
 import { addSimulatedTimeOffset } from '../lib/time';
@@ -330,6 +331,44 @@ interface AppScreensProps {
   setPendingPayment?: (payment: any | null) => void;
 }
 
+const MAIL_OPTIONS_STORAGE_KEY = 'mail_options_state';
+
+interface SavedMailOptions {
+  simSenderName: string;
+  simSenderEmail: string;
+  simSenderProfile: string;
+  simSubject: string;
+  simBody: string;
+  simTargetMailId: string;
+}
+
+const DEFAULT_MAIL_SIM_OPTIONS: SavedMailOptions = {
+  simSenderName: 'Sarah Jenkins',
+  simSenderEmail: 'sarah.j@gmail.com',
+  simSenderProfile: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100',
+  simSubject: '',
+  simBody: '',
+  simTargetMailId: 'new',
+};
+
+const readSavedMailOptions = (): SavedMailOptions => {
+  try {
+    const raw = localStorage.getItem(MAIL_OPTIONS_STORAGE_KEY);
+    if (!raw) return DEFAULT_MAIL_SIM_OPTIONS;
+    const parsed = JSON.parse(raw) as Partial<SavedMailOptions>;
+    return {
+      simSenderName: typeof parsed.simSenderName === 'string' ? parsed.simSenderName : DEFAULT_MAIL_SIM_OPTIONS.simSenderName,
+      simSenderEmail: typeof parsed.simSenderEmail === 'string' ? parsed.simSenderEmail : DEFAULT_MAIL_SIM_OPTIONS.simSenderEmail,
+      simSenderProfile: typeof parsed.simSenderProfile === 'string' ? parsed.simSenderProfile : DEFAULT_MAIL_SIM_OPTIONS.simSenderProfile,
+      simSubject: typeof parsed.simSubject === 'string' ? parsed.simSubject : DEFAULT_MAIL_SIM_OPTIONS.simSubject,
+      simBody: typeof parsed.simBody === 'string' ? parsed.simBody : DEFAULT_MAIL_SIM_OPTIONS.simBody,
+      simTargetMailId: typeof parsed.simTargetMailId === 'string' ? parsed.simTargetMailId : DEFAULT_MAIL_SIM_OPTIONS.simTargetMailId,
+    };
+  } catch {
+    return DEFAULT_MAIL_SIM_OPTIONS;
+  }
+};
+
 export const AppScreens: React.FC<AppScreensProps> = ({
   appId,
   notes,
@@ -399,35 +438,104 @@ export const AppScreens: React.FC<AppScreensProps> = ({
   const [composeSubject, setComposeSubject] = useState('');
   const [composeBody, setComposeBody] = useState('');
 
-  // Reply Simulator Fields
-  const [simSenderName, setSimSenderName] = useState('Sarah Jenkins');
-  const [simSenderEmail, setSimSenderEmail] = useState('sarah.j@gmail.com');
-  const [simSenderProfile, setSimSenderProfile] = useState('https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100');
-  const [simSubject, setSimSubject] = useState('');
-  const [simBody, setSimBody] = useState('');
-  const [simTargetMailId, setSimTargetMailId] = useState<string>('new'); // 'new' or specific mail id
+  // Reply Simulator Fields (persisted in localStorage so Mail Options remember user entries)
+  const initialMailSimOptions = readSavedMailOptions();
+  const [simSenderName, setSimSenderName] = useState(initialMailSimOptions.simSenderName);
+  const [simSenderEmail, setSimSenderEmail] = useState(initialMailSimOptions.simSenderEmail);
+  const [simSenderProfile, setSimSenderProfile] = useState(initialMailSimOptions.simSenderProfile);
+  const [simSubject, setSimSubject] = useState(initialMailSimOptions.simSubject);
+  const [simBody, setSimBody] = useState(initialMailSimOptions.simBody);
+  const [simTargetMailId, setSimTargetMailId] = useState<string>(initialMailSimOptions.simTargetMailId); // 'new' or specific mail id
+
+  const isMailSettingsOpenRef = useRef(isMailSettingsOpen);
+  useEffect(() => {
+    isMailSettingsOpenRef.current = isMailSettingsOpen;
+  }, [isMailSettingsOpen]);
 
   // Thread conversation quick reply body
   const [replyBody, setReplyBody] = useState('');
   const [isConversationReplyOpen, setIsConversationReplyOpen] = useState(false);
 
   useEffect(() => {
-    if (simTargetMailId !== 'new' && !mails.some(m => m.id === simTargetMailId)) {
+    if (mails.length > 0 && simTargetMailId !== 'new' && !mails.some(m => m.id === simTargetMailId)) {
       setSimTargetMailId('new');
     }
   }, [mails, simTargetMailId]);
 
+  const persistMailOptions = (syncAccountProfile: boolean) => {
+    try {
+      localStorage.setItem('mail_user_name', myName);
+      localStorage.setItem('mail_user_email', myEmail);
+      localStorage.setItem('mail_user_theme', mailTheme);
+      const savedSimOptions: SavedMailOptions = {
+        simSenderName,
+        simSenderEmail,
+        simSenderProfile,
+        simSubject,
+        simBody,
+        simTargetMailId,
+      };
+      localStorage.setItem(MAIL_OPTIONS_STORAGE_KEY, JSON.stringify(savedSimOptions));
+    } catch {
+      // ignore storage errors
+    }
+
+    if (syncAccountProfile) {
+      const acc = getActiveICloudAccount();
+      const nextMailName = myName.trim();
+      const nextMailEmail = myEmail.trim();
+      if (
+        acc.id &&
+        ((nextMailName && nextMailName !== acc.mailName) ||
+          (nextMailEmail && nextMailEmail !== acc.mailEmail))
+      ) {
+        updateICloudProfileMetadata(acc.id, {
+          mailName: nextMailName || acc.mailName,
+          mailEmail: nextMailEmail || acc.mailEmail,
+        });
+      }
+    }
+  };
+
   useEffect(() => {
-    localStorage.setItem('mail_user_name', myName);
+    try {
+      localStorage.setItem('mail_user_name', myName);
+    } catch {
+      // ignore
+    }
   }, [myName]);
 
   useEffect(() => {
-    localStorage.setItem('mail_user_email', myEmail);
+    try {
+      localStorage.setItem('mail_user_email', myEmail);
+    } catch {
+      // ignore
+    }
   }, [myEmail]);
 
   useEffect(() => {
-    localStorage.setItem('mail_user_theme', mailTheme);
+    try {
+      localStorage.setItem('mail_user_theme', mailTheme);
+    } catch {
+      // ignore
+    }
   }, [mailTheme]);
+
+  useEffect(() => {
+    try {
+      const savedSimOptions: SavedMailOptions = {
+        simSenderName,
+        simSenderEmail,
+        simSenderProfile,
+        simSubject,
+        simBody,
+        simTargetMailId,
+      };
+      localStorage.setItem(MAIL_OPTIONS_STORAGE_KEY, JSON.stringify(savedSimOptions));
+    } catch {
+      // ignore
+    }
+  }, [simSenderName, simSenderEmail, simSenderProfile, simSubject, simBody, simTargetMailId]);
 
   // Keep Mail email & name automatically synced with active iCloud profile
   const [activeICloudProfile, setActiveICloudProfile] = useState<ICloudAccountProfile>(() =>
@@ -445,8 +553,19 @@ export const AppScreens: React.FC<AppScreensProps> = ({
       const acc = getActiveICloudAccount();
       if (cancelled) return;
       setActiveICloudProfile(acc);
-      if (acc.mailEmail) setMyEmail(acc.mailEmail);
-      if (acc.mailName) setMyName(acc.mailName);
+      if (!isMailSettingsOpenRef.current) {
+        if (acc.mailEmail) setMyEmail(acc.mailEmail);
+        if (acc.mailName) setMyName(acc.mailName);
+        const savedTheme = localStorage.getItem('mail_user_theme');
+        if (savedTheme) setMailTheme(savedTheme);
+        const savedSim = readSavedMailOptions();
+        setSimSenderName(savedSim.simSenderName);
+        setSimSenderEmail(savedSim.simSenderEmail);
+        setSimSenderProfile(savedSim.simSenderProfile);
+        setSimSubject(savedSim.simSubject);
+        setSimBody(savedSim.simBody);
+        setSimTargetMailId(savedSim.simTargetMailId);
+      }
       const avatar = await getICloudAvatar(acc.id);
       if (!cancelled) setActiveICloudAvatar(avatar);
       try {
@@ -2173,7 +2292,8 @@ export const AppScreens: React.FC<AppScreensProps> = ({
 
     // Simulated reply to myself action
     const handleTriggerSimulation = () => {
-      // Close Settings and return to Inbox
+      // Save all Mail Options before closing Settings and returning to Inbox
+      persistMailOptions(true);
       setIsMailSettingsOpen(false);
       setSelectedMail(null);
       setIsComposingMail(false);
@@ -2385,8 +2505,11 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 <span className="w-10"></span>
                 <h3 className="text-xs font-black uppercase tracking-wider text-inherit">Mail Options</h3>
                 <button 
-                  onClick={() => setIsMailSettingsOpen(false)}
-                  className="text-xs font-extrabold text-sky-500 hover:text-sky-600 transition"
+                  onClick={() => {
+                    persistMailOptions(true);
+                    setIsMailSettingsOpen(false);
+                  }}
+                  className="text-xs font-extrabold text-sky-500 hover:text-sky-600 transition cursor-pointer"
                 >
                   Close
                 </button>

@@ -275,7 +275,7 @@ export const RESETTABLE_APP_GROUPS: ResettableAppGroup[] = [
     category: 'Communication',
     description: 'Inbox messages & folders',
     prefixes: ['ios_mails'],
-    exactKeys: ['ios_mails'],
+    exactKeys: ['ios_mails', 'mail_options_state', 'mail_user_theme'],
   },
   {
     id: 'messages',
