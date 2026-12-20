@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Layers } from 'lucide-react';
+import { Layers, X as XIcon, Columns2 } from 'lucide-react';
 import { AppConfig, Note, Reminder, CalendarEvent, MailMessage, ChatThread, Song, AppStoreItem } from './types';
 import { INITIAL_APPS, DOCK_APPS, INITIAL_NOTES, INITIAL_REMINDERS, INITIAL_EVENTS, INITIAL_MAILS, INITIAL_CHATS, INITIAL_SONGS, INITIAL_STORE_ITEMS } from './data';
 import { DeviceFrame } from './components/DeviceFrame';
@@ -30,17 +30,22 @@ import {
   DEFAULT_ANDROID_CAMERA_TYPE,
   DEFAULT_ANDROID_INTERFACE_TYPE,
   DEFAULT_ANDROID_PHONE_NAME,
+  FOLD_MULTITASK_EVENT,
   formatDeviceModelLabel,
+  isGoogleAccountDevice,
   readAndroidPhoneName,
   readDeviceModel,
   setAndroidBatteryMah,
   setAndroidCameraType,
+  setAndroidHasSideFingerprint,
   setAndroidInterfaceType,
   setAndroidPhoneName,
   setDeviceModel,
   setDeviceStorage,
   setPhoneChassisColor,
+  useHardwareState,
 } from './lib/hardware';
+import { OPEN_FILE_VIEWER_EVENT, clearActiveViewedFile } from './lib/filesSession';
 import { formatChassisColorLabel } from './lib/shopitDb';
 import { IPhoneSetupOverlay, IPhoneSetupOverlayMode } from './components/IPhoneSetupOverlay';
 
@@ -188,6 +193,54 @@ export default function App() {
   const [openApps, setOpenApps] = useState<string[]>([]);
   const [isSwitcherOpen, setIsSwitcherOpen] = useState(false);
 
+  // Samsung Z Fold 8 Dual-Screen Multitasking State
+  const { isSamsungZFold8, foldUnfolded } = useHardwareState();
+  const [multitask, setMultitask] = useState<{ left: string | null; right: string | null }>({
+    left: null,
+    right: null,
+  });
+  const isMultitaskActive = isSamsungZFold8 && foldUnfolded && (multitask.left !== null || multitask.right !== null);
+
+  useEffect(() => {
+    const handleMultitask = (e: Event) => {
+      const ce = e as CustomEvent<{ leftApp: string | null; rightApp: string | null }>;
+      const left = ce.detail?.leftApp ?? null;
+      const right = ce.detail?.rightApp ?? null;
+      setMultitask({ left, right });
+      if (left || right) {
+        setIsSwitcherOpen(false);
+        setActiveApp(left || right);
+        setOpenApps(prev => {
+          const next = [...prev];
+          if (left && !next.includes(left)) next.push(left);
+          if (right && !next.includes(right)) next.push(right);
+          return next;
+        });
+      }
+    };
+    const handleOpenFileViewer = () => {
+      setIsSwitcherOpen(false);
+      setOpenApps(prev => (prev.includes('files') ? prev : [...prev, 'files']));
+      setActiveApp('files');
+      if (isMultitaskActive) {
+        setMultitask(prev => ({ left: 'files', right: prev.right }));
+      }
+    };
+    window.addEventListener(FOLD_MULTITASK_EVENT, handleMultitask);
+    window.addEventListener(OPEN_FILE_VIEWER_EVENT, handleOpenFileViewer);
+    return () => {
+      window.removeEventListener(FOLD_MULTITASK_EVENT, handleMultitask);
+      window.removeEventListener(OPEN_FILE_VIEWER_EVENT, handleOpenFileViewer);
+    };
+  }, [isMultitaskActive]);
+
+  // Automatically exit multitask when folded
+  useEffect(() => {
+    if (!isSamsungZFold8 || !foldUnfolded) {
+      setMultitask({ left: null, right: null });
+    }
+  }, [isSamsungZFold8, foldUnfolded]);
+
   const [chats, setChats] = useState<ChatThread[]>(INITIAL_CHATS);
   
   // Media states
@@ -213,14 +266,14 @@ export default function App() {
     const defaultPages = [
       ['facetime', 'calendar', 'photos', 'camera', 'mail', 'notes', 'reminders', 'clock'],
       ['appletv', 'podcasts', 'appstore', 'maps', 'wallet', 'settings', 'monipay', 'polynational', 'vpn', 'ferizon', 'shopwithscrip', 'cardcosmic', 'calculator', 'shopit', 'storage'],
-      ['lifestyle', 'btcgo', 'whatsapp', 'polanco', 'garage', 'netflix', 'x', 'facebook', 'metabusiness']
+      ['lifestyle', 'btcgo', 'whatsapp', 'polanco', 'garage', 'netflix', 'x', 'facebook', 'metabusiness', 'files']
     ];
     const initialRaw = (loaded && Array.isArray(loaded) ? loaded : defaultPages).map(page =>
       page ? page.filter((app: string | null) => app !== 'skills' && app !== 'health') : []
     );
     
     // Ensure all mandatory apps exist somewhere across pages
-    const requiredApps = ['shopit', 'storage', 'vpn', 'ferizon', 'shopwithscrip', 'cardcosmic', 'lifestyle', 'btcgo', 'whatsapp', 'polanco', 'garage', 'netflix', 'x', 'facebook', 'metabusiness'];
+    const requiredApps = ['shopit', 'storage', 'vpn', 'ferizon', 'shopwithscrip', 'cardcosmic', 'lifestyle', 'btcgo', 'whatsapp', 'polanco', 'garage', 'netflix', 'x', 'facebook', 'metabusiness', 'files'];
     
     const normalized = initialRaw.map(page => {
       const padded = [...page];
@@ -543,10 +596,13 @@ export default function App() {
 
   // Handle opening / switching apps
   const openApp = (appId: string | null) => {
+    if (appId !== 'files') {
+      clearActiveViewedFile();
+    }
     if (appId) {
       setOpenApps(prev => (prev.includes(appId) ? prev : [...prev, appId]));
-      const rawName = [...INITIAL_APPS, ...DOCK_APPS, { id: 'calculator', name: 'Calculator' }].find(a => a.id === appId)?.name || appId;
-      const appName = appId === 'appstore' && readDeviceModel() === 'android' ? 'Play Store' : rawName;
+      const rawName = [...INITIAL_APPS, ...DOCK_APPS, { id: 'calculator', name: 'Calculator' }, { id: 'files', name: 'Files' }].find(a => a.id === appId)?.name || appId;
+      const appName = appId === 'appstore' && isGoogleAccountDevice(readDeviceModel()) ? 'Play Store' : rawName;
       addLog(`Launched: ${appName}`);
     }
     setActiveApp(appId);
@@ -562,9 +618,18 @@ export default function App() {
       setIsSwitcherOpen(false);
       return;
     }
+    if (isMultitaskActive) {
+      setMultitask({ left: null, right: null });
+      clearActiveViewedFile();
+      setActiveApp(null);
+      return;
+    }
+    if (activeApp === 'files') {
+      clearActiveViewedFile();
+    }
     if (activeApp) {
-      const rawName = [...INITIAL_APPS, ...DOCK_APPS].find(a => a.id === activeApp)?.name || activeApp;
-      const appName = activeApp === 'appstore' && readDeviceModel() === 'android' ? 'Play Store' : rawName;
+      const rawName = [...INITIAL_APPS, ...DOCK_APPS, { id: 'files', name: 'Files' }].find(a => a.id === activeApp)?.name || activeApp;
+      const appName = activeApp === 'appstore' && isGoogleAccountDevice(readDeviceModel()) ? 'Play Store' : rawName;
       addLog(`Suspended session: ${appName}`);
     }
     setActiveApp(null);
@@ -878,6 +943,140 @@ export default function App() {
                     </div>
                   </div>
                 </motion.div>
+              ) : isMultitaskActive ? (
+                <div
+                  id="zfold_multitask_container"
+                  className="w-full h-full flex flex-row overflow-hidden bg-black relative"
+                >
+                  {(['left', 'right'] as const).map((side, idx) => {
+                    const sideAppId = multitask[side];
+                    const otherAppId = multitask[side === 'left' ? 'right' : 'left'];
+                    const getAppTitle = (id: string) => {
+                      const raw =
+                        [...INITIAL_APPS, ...DOCK_APPS, { id: 'calculator', name: 'Calculator' }, { id: 'files', name: 'Files' }].find(
+                          (a) => a.id === id
+                        )?.name || id;
+                      return id === 'appstore' && isGoogleAccountDevice(readDeviceModel())
+                        ? 'Play Store'
+                        : raw;
+                    };
+                    const selectableApps = [
+                      ...INITIAL_APPS,
+                      ...DOCK_APPS,
+                      { id: 'calculator', name: 'Calculator' },
+                      { id: 'metabusiness', name: 'Meta Business' },
+                    ].filter((a, i, arr) => arr.findIndex((x) => x.id === a.id) === i && a.id !== otherAppId);
+
+                    return (
+                      <div
+                        key={`mt_${side}`}
+                        className={`flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-zinc-950 ${
+                          idx === 0 ? 'border-r-[3px] border-zinc-800' : ''
+                        }`}
+                      >
+                        <div className="pt-9 pb-1.5 px-2.5 bg-zinc-900 border-b border-white/10 flex items-center justify-between gap-2 shrink-0 z-20">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Columns2 className="w-3 h-3 text-sky-400 shrink-0" />
+                            <span className="text-[10px] font-extrabold text-white truncate">
+                              {sideAppId ? getAppTitle(sideAppId) : `Pick App (${side === 'left' ? 'Left' : 'Right'})`}
+                            </span>
+                          </div>
+                          {sideAppId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (sideAppId === 'files') clearActiveViewedFile();
+                                setMultitask((prev) => {
+                                  const next = { ...prev, [side]: null };
+                                  if (!next.left && !next.right) {
+                                    setActiveApp(null);
+                                  } else {
+                                    setActiveApp(next.left || next.right);
+                                  }
+                                  return next;
+                                });
+                              }}
+                              className="w-5 h-5 rounded-full bg-white/10 hover:bg-rose-500/80 text-white flex items-center justify-center transition cursor-pointer shrink-0"
+                              title="Close this side"
+                            >
+                              <XIcon className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex-1 min-h-0 relative overflow-hidden">
+                          {sideAppId ? (
+                            <AppScreens
+                              appId={sideAppId}
+                              notes={notes}
+                              setNotes={setNotes}
+                              reminders={reminders}
+                              setReminders={setReminders}
+                              events={events}
+                              setEvents={setEvents}
+                              mails={mails}
+                              setMails={setMails}
+                              chats={chats}
+                              setChats={setChats}
+                              songs={songs}
+                              setSongs={setSongs}
+                              activeSong={activeSong}
+                              setActiveSong={setActiveSong}
+                              isPlaying={isPlaying}
+                              setIsPlaying={setIsPlaying}
+                              storeItems={storeItems}
+                              setStoreItems={setStoreItems}
+                              wallpaper={wallpaper}
+                              setWallpaper={setWallpaper}
+                              systemTime={systemTime}
+                              setSystemTime={setSystemTime}
+                              onTriggerNotification={triggerNotification}
+                              addLog={addLog}
+                              onChangeTime={handleChangeTime}
+                              firstName={firstName}
+                              setFirstName={setFirstName}
+                              lastName={lastName}
+                              setLastName={setLastName}
+                              setActiveApp={(nextId) => {
+                                if (nextId) {
+                                  setMultitask((prev) => ({ ...prev, [side]: nextId }));
+                                } else {
+                                  setMultitask((prev) => {
+                                    const next = { ...prev, [side]: null };
+                                    if (!next.left && !next.right) setActiveApp(null);
+                                    return next;
+                                  });
+                                }
+                              }}
+                              pendingPayment={pendingPayment}
+                              setPendingPayment={setPendingPayment}
+                            />
+                          ) : (
+                            <div className="h-full overflow-y-auto p-3 space-y-2 bg-zinc-950 text-white">
+                              <p className="text-[10px] text-zinc-400 text-center pb-1">
+                                Select an app for the {side} screen while the other stays open:
+                              </p>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                {selectableApps.map((app) => (
+                                  <button
+                                    key={app.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setMultitask((prev) => ({ ...prev, [side]: app.id }))
+                                    }
+                                    className="p-2 rounded-xl bg-white/5 hover:bg-sky-500/20 border border-white/10 hover:border-sky-400/50 text-[10px] font-bold text-white truncate transition cursor-pointer"
+                                  >
+                                    {getAppTitle(app.id)}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               ) : activeApp === null ? (
                 <motion.div
                   id="rendered_homescreen_view"
@@ -1031,6 +1230,9 @@ export default function App() {
                     setAndroidCameraType(enrichedDevice.androidCameraType || DEFAULT_ANDROID_CAMERA_TYPE);
                     setAndroidInterfaceType(enrichedDevice.androidInterfaceType || DEFAULT_ANDROID_INTERFACE_TYPE);
                     setAndroidBatteryMah(enrichedDevice.androidBatteryMah || DEFAULT_ANDROID_BATTERY_MAH);
+                    setAndroidHasSideFingerprint(Boolean(enrichedDevice.androidHasSideFingerprint));
+                  } else {
+                    setAndroidHasSideFingerprint(false);
                   }
                   setWallpaper(freshWp);
                   try {

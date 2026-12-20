@@ -3,12 +3,12 @@ import { motion, AnimatePresence } from 'motion/react';
 import { 
   Plus, Trash2, CheckCircle2, Circle, AlertCircle, Sparkles, Send, Play, Pause, SkipForward, SkipBack, Search, RefreshCw, Star, ArrowDown, MapPin, Navigation, MapPinOff, Sun, Eye, Info, Chrome, Globe, Compass, Mail, Heart, Settings, ShieldCheck, HelpCircle, HardDrive, Cpu, Radio, Video, Clock,
   MoreVertical, Reply, Smile, Forward, Check, Edit2, ChevronDown, ChevronLeft,
-  Phone, User, Voicemail, Grid, Mic, MicOff, Volume2, X, ChevronRight, Copy, Building, Award, Lock, Briefcase, Zap, BatteryCharging, Upload, FileText, ShoppingBag, Wifi, Bluetooth, Plane, Signal, Car, Download, Smartphone, Camera, Flashlight, BellOff, RotateCcw, CloudDownload
+  Phone, User, Voicemail, Grid, Mic, MicOff, Volume2, X, ChevronRight, Copy, Building, Award, Lock, Briefcase, Zap, BatteryCharging, Upload, FileText, ShoppingBag, Wifi, Bluetooth, Plane, Signal, Car, Download, Smartphone, Camera, Flashlight, BellOff, RotateCcw, CloudDownload, Paperclip, Columns2, Layers, Fingerprint
 } from 'lucide-react';
 import { Note, Reminder, CalendarEvent, MailMessage, MailMessageThreadItem, ChatThread, Song, AppStoreItem, SkillProgress, INITIAL_SKILLS } from '../types';
 import { getHeavyItem, setHeavyItem } from '../lib/db';
 import { serializeImageToPermanentDataUrl } from '../lib/permanentPhotoVault';
-import { DEFAULT_WALLPAPER, isImageWallpaper } from '../lib/wallpaper';
+import { DEFAULT_WALLPAPER, isImageWallpaper, getWallpapersForDevice, getWallpaperStyle } from '../lib/wallpaper';
 import { useConnectivityState } from '../lib/connectivity';
 import { useBatteryState, useDeviceBatterySpecs, CABLE_COLOR_PRESETS } from '../lib/battery';
 import { getOrGenerateStorageNumber, transferStorageItemInFirestore, auth } from '../lib/firebase';
@@ -61,6 +61,13 @@ import { MetaBusinessSuiteApp } from './MetaBusinessSuiteApp';
 import { SettingsResetView } from './SettingsResetView';
 import { SettingsICloudView } from './SettingsICloudView';
 import { AppStoreUpdatesView } from './AppStoreUpdatesView';
+import { FilesApp } from './FilesApp';
+import {
+  FileAttachmentMeta,
+  registerSessionFile,
+  openFileInFilesApp,
+  formatFileSize,
+} from '../lib/filesSession';
 import {
   ICLOUD_UPDATED_EVENT,
   ICloudAccountProfile,
@@ -103,6 +110,10 @@ import {
   getStorageOptionsForDeviceModel,
   toDeviceModel,
   isDeviceNameCustomized,
+  setFoldUnfolded,
+  setFoldActiveScreen,
+  setFoldWallpapers,
+  dispatchFoldMultitask,
 } from '../lib/hardware';
 
 const EmailBodyWithCopyButtons: React.FC<{ content: string }> = ({ content }) => {
@@ -437,6 +448,8 @@ export const AppScreens: React.FC<AppScreensProps> = ({
   const [composeToProfile, setComposeToProfile] = useState('');
   const [composeSubject, setComposeSubject] = useState('');
   const [composeBody, setComposeBody] = useState('');
+  const [composeAttachments, setComposeAttachments] = useState<FileAttachmentMeta[]>([]);
+  const [replyAttachments, setReplyAttachments] = useState<FileAttachmentMeta[]>([]);
 
   // Reply Simulator Fields (persisted in localStorage so Mail Options remember user entries)
   const initialMailSimOptions = readSavedMailOptions();
@@ -617,6 +630,12 @@ export const AppScreens: React.FC<AppScreensProps> = ({
   const {
     deviceModel,
     isAndroid,
+    isGenericAndroid,
+    isSamsungZFold8,
+    isIPhone18Pro,
+    canShareRealFiles,
+    foldUnfolded,
+    foldActiveScreen,
     isIPhone16,
     isIPhone16Plus,
     isIPhone16Pro,
@@ -632,8 +651,28 @@ export const AppScreens: React.FC<AppScreensProps> = ({
     androidCameraType,
     androidInterfaceType,
     androidBatteryMah,
+    androidHasSideFingerprint,
+    updateAndroidHasSideFingerprint,
+    fingerprintEnabled,
+    updateFingerprintEnabled,
+    hasFingerprintHardware,
   } = useHardwareState();
   const isModernShell = deviceModel !== 'standard';
+  const deviceDisplayName = isSamsungZFold8
+    ? 'Samsung Z Fold 8'
+    : isGenericAndroid
+      ? androidPhoneName
+      : formatDeviceModelLabel(deviceModel);
+  const [isMultitaskPickerOpen, setIsMultitaskPickerOpen] = useState(false);
+  const [multitaskLeftApp, setMultitaskLeftApp] = useState<string>('mail');
+  const [multitaskRightApp, setMultitaskRightApp] = useState<string>('whatsapp');
+  const [pendingFoldWallpaper, setPendingFoldWallpaper] = useState<{
+    wp: string;
+    label: string;
+    saveAsUploaded?: boolean;
+  } | null>(null);
+  const [foldWpTarget1, setFoldWpTarget1] = useState(true);
+  const [foldWpTarget2, setFoldWpTarget2] = useState(true);
   const [isDeviceMuted, setIsDeviceMuted] = useState<boolean>(() => localStorage.getItem('ios_is_muted') === 'true');
   useEffect(() => {
     const syncMute = (e: Event) => {
@@ -770,8 +809,158 @@ export const AppScreens: React.FC<AppScreensProps> = ({
     setWallpaperUploadNotice({ type: 'success', msg: 'Photo deleted from Photos.' });
   };
 
+  const applyWallpaperWithFoldPrompt = (wp: string, label: string, saveAsUploaded = false) => {
+    if (isSamsungZFold8) {
+      setFoldWpTarget1(true);
+      setFoldWpTarget2(true);
+      setPendingFoldWallpaper({ wp, label, saveAsUploaded });
+      return;
+    }
+    void setHeavyItem('systemWallpaper', wp).catch(() => {});
+    try {
+      localStorage.setItem('systemWallpaper', wp);
+      if (wp.startsWith('data:') && wp.length > 10_000) {
+        localStorage.removeItem('ios_wallpaper');
+      } else {
+        localStorage.setItem('ios_wallpaper', wp);
+      }
+    } catch {}
+    setWallpaper(wp);
+    setWallpaperUploadNotice({
+      type: 'success',
+      msg: `Wallpaper updated (${label}).`,
+    });
+  };
+
+  const confirmFoldWallpaperChoice = () => {
+    if (!pendingFoldWallpaper) return;
+    if (!foldWpTarget1 && !foldWpTarget2) return;
+    const { wp, label, saveAsUploaded } = pendingFoldWallpaper;
+    setFoldWallpapers(wp, { screen1: foldWpTarget1, screen2: foldWpTarget2 });
+    if (foldWpTarget1 || (foldWpTarget1 && foldWpTarget2)) {
+      void setHeavyItem('systemWallpaper', wp).catch(() => {});
+      try {
+        localStorage.setItem('systemWallpaper', wp);
+        if (wp.startsWith('data:') && wp.length > 10_000) {
+          localStorage.removeItem('ios_wallpaper');
+        } else {
+          localStorage.setItem('ios_wallpaper', wp);
+        }
+      } catch {}
+      setWallpaper(wp);
+    }
+    if (saveAsUploaded) {
+      const newPhoto = {
+        id: 'photo_' + Date.now(),
+        name: label || 'Custom Wallpaper',
+        dataUrl: wp,
+        addedAt: systemTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+      setUploadedPhotos(prev => {
+        const next = [newPhoto, ...prev.filter(p => p.dataUrl !== wp)];
+        void setHeavyItem('ios_uploaded_photos', next).catch(() => {});
+        try {
+          localStorage.setItem('ios_uploaded_photos', JSON.stringify(next.slice(0, 4)));
+        } catch {}
+        return next;
+      });
+    }
+    const targetDesc =
+      foldWpTarget1 && foldWpTarget2
+        ? 'Both Screens'
+        : foldWpTarget1
+          ? 'Screen 1'
+          : 'Screen 2';
+    setWallpaperUploadNotice({
+      type: 'success',
+      msg: `Wallpaper applied to ${targetDesc}.`,
+    });
+    onTriggerNotification('Wallpaper', `Applied to ${targetDesc}.`);
+    setPendingFoldWallpaper(null);
+  };
+
+  const renderFoldWallpaperModal = () => {
+    if (!pendingFoldWallpaper || !isSamsungZFold8) return null;
+    const bothSelected = foldWpTarget1 && foldWpTarget2;
+    return (
+      <div className="absolute inset-0 z-[90] bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="w-full max-w-[270px] rounded-3xl bg-zinc-900 border border-white/15 p-4 space-y-3 text-left text-white shadow-2xl">
+          <div>
+            <h4 className="text-xs font-extrabold tracking-tight">Set Wallpaper For</h4>
+            <p className="text-[10px] text-zinc-400 mt-0.5">
+              Choose which Samsung Z Fold 8 screen(s) should use this wallpaper.
+            </p>
+          </div>
+          <div className="space-y-2">
+            {[
+              { id: 's1', label: 'Screen 1 (Main Cover)', checked: foldWpTarget1, toggle: () => setFoldWpTarget1(v => !v) },
+              { id: 's2', label: 'Screen 2 (Outer Display)', checked: foldWpTarget2, toggle: () => setFoldWpTarget2(v => !v) },
+              {
+                id: 'both',
+                label: 'Both Screens',
+                checked: bothSelected,
+                toggle: () => {
+                  const next = !bothSelected;
+                  setFoldWpTarget1(next);
+                  setFoldWpTarget2(next);
+                },
+              },
+            ].map(opt => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={opt.toggle}
+                className={`w-full px-3 py-2.5 rounded-2xl border flex items-center justify-between text-xs font-semibold transition cursor-pointer ${
+                  opt.checked
+                    ? 'bg-sky-500/20 border-sky-400 text-white'
+                    : 'bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10'
+                }`}
+              >
+                <span>{opt.label}</span>
+                <span
+                  className={`w-5 h-5 rounded-full flex items-center justify-center border ${
+                    opt.checked ? 'bg-sky-500 border-sky-400 text-white' : 'border-zinc-600'
+                  }`}
+                >
+                  {opt.checked && <Check className="w-3 h-3" />}
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setPendingFoldWallpaper(null)}
+              className="py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!foldWpTarget1 && !foldWpTarget2}
+              onClick={confirmFoldWallpaperChoice}
+              className={`py-2 rounded-xl text-xs font-bold transition ${
+                foldWpTarget1 || foldWpTarget2
+                  ? 'bg-sky-500 hover:bg-sky-400 text-white cursor-pointer'
+                  : 'bg-zinc-700 text-zinc-400 cursor-not-allowed'
+              }`}
+            >
+              Save Wallpaper
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   const saveBase64Wallpaper = (base64DataUrl: string, fileName: string) => {
     const applyAndPersist = (finalUrl: string) => {
+      if (isSamsungZFold8) {
+        setFoldWpTarget1(true);
+        setFoldWpTarget2(true);
+        setPendingFoldWallpaper({ wp: finalUrl, label: fileName || 'Custom Wallpaper', saveAsUploaded: true });
+        return;
+      }
       // Permanently persist active wallpaper in IndexedDB + Triple-Layer Photo Vault first
       void setHeavyItem('systemWallpaper', finalUrl).catch(() => {});
       try {
@@ -1312,6 +1501,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
   const [newProdAndroidCamera, setNewProdAndroidCamera] = useState<AndroidCameraType>('cam1');
   const [newProdAndroidBattery, setNewProdAndroidBattery] = useState<number>(5000);
   const [newProdAndroidInterface, setNewProdAndroidInterface] = useState<AndroidInterfaceType>('waterdrop');
+  const [newProdAndroidHasSideFingerprint, setNewProdAndroidHasSideFingerprint] = useState<boolean>(false);
   const [newProdStock, setNewProdStock] = useState('10');
   const [newProdImages, setNewProdImages] = useState<string[]>([]);
   const [isUploadingProdImgs, setIsUploadingProdImgs] = useState(false);
@@ -2273,6 +2463,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         read: true,
         isSent: true,
         senderPhoto: composeToProfile.trim() || undefined,
+        attachments: composeAttachments.length > 0 ? composeAttachments : undefined,
         thread: []
       };
 
@@ -2286,6 +2477,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
       setComposeToProfile('');
       setComposeSubject('');
       setComposeBody('');
+      setComposeAttachments([]);
       setIsComposingMail(false);
       // Suppressed sent email notification as per user intent
     };
@@ -2373,7 +2565,8 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         toName: selectedMail.isSent ? (selectedMail.toName || '') : selectedMail.sender,
         toEmail: selectedMail.isSent ? (selectedMail.toEmail || '') : (selectedMail.senderEmail || 'unknown@domain.com'),
         body: replyBody,
-        time: timeNow
+        time: timeNow,
+        attachments: replyAttachments.length > 0 ? replyAttachments : undefined,
       };
 
       const updatedMails = mails.map(m => {
@@ -2395,6 +2588,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
       setMails(updatedMails);
       localStorage.setItem('ios_mails', JSON.stringify(updatedMails));
       setReplyBody('');
+      setReplyAttachments([]);
       setIsConversationReplyOpen(false);
       onTriggerNotification("Reply Sent", "Your reply has been successfully added to the conversation.");
     };
@@ -2483,14 +2677,63 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 </div>
 
                 {/* Body Content Form Field */}
-                <div className="flex flex-col pt-1 flex-1 min-h-[160px]">
+                <div className="flex flex-col pt-1 flex-1 min-h-[140px]">
                   <textarea 
                     placeholder="Compose email"
                     value={composeBody}
                     onChange={(e) => setComposeBody(e.target.value)}
-                    className="w-full flex-grow bg-transparent text-xs focus:outline-hidden text-inherit border-none resize-none p-0 focus:ring-0 min-h-[150px] leading-relaxed"
+                    className="w-full flex-grow bg-transparent text-xs focus:outline-hidden text-inherit border-none resize-none p-0 focus:ring-0 min-h-[130px] leading-relaxed"
                   />
                 </div>
+
+                {/* Real File Attachment (iPhone 18 Pro & Samsung Z Fold 8 only) */}
+                {canShareRealFiles && (
+                  <div className="pt-2 border-t border-white/10 space-y-2">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-400 text-[10.5px] font-bold cursor-pointer transition">
+                      <Paperclip className="w-3.5 h-3.5" />
+                      <span>Attach File from Device</span>
+                      <input
+                        type="file"
+                        multiple
+                        className="hidden"
+                        onChange={async (e) => {
+                          const list = Array.from(e.target.files || []) as File[];
+                          if (list.length === 0) return;
+                          e.target.value = '';
+                          const metas: FileAttachmentMeta[] = [];
+                          for (const f of list) {
+                            const { meta } = await registerSessionFile(f, 'mail');
+                            metas.push(meta);
+                          }
+                          setComposeAttachments((prev) => [...prev, ...metas]);
+                        }}
+                      />
+                    </label>
+                    {composeAttachments.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {composeAttachments.map((att) => (
+                          <div
+                            key={att.fileId}
+                            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-[10px] max-w-full"
+                          >
+                            <FileText className="w-3 h-3 text-sky-400 shrink-0" />
+                            <span className="truncate max-w-[140px]">{att.name}</span>
+                            <span className="text-zinc-400 shrink-0">({formatFileSize(att.sizeBytes)})</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setComposeAttachments((prev) => prev.filter((x) => x.fileId !== att.fileId))
+                              }
+                              className="text-rose-400 hover:text-rose-300 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -2837,6 +3080,33 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                       </button>
                     </div>
                   )}
+
+                  {/* Ephemeral Real File Attachments (Open in Files app) */}
+                  {selectedMail.attachments && selectedMail.attachments.length > 0 && (
+                    <div className="mt-3 pt-3 border-t border-white/10 space-y-1.5">
+                      <p className="text-[9px] font-bold uppercase tracking-wider text-zinc-400">
+                        Files ({selectedMail.attachments.length})
+                      </p>
+                      {selectedMail.attachments.map((att) => (
+                        <button
+                          key={att.fileId}
+                          type="button"
+                          onClick={() => openFileInFilesApp(att)}
+                          className="w-full p-2 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-400/25 flex items-center gap-2.5 text-left transition cursor-pointer"
+                        >
+                          <div className="w-8 h-8 rounded-lg bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0">
+                            <FileText className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[11px] font-bold truncate">{att.name}</p>
+                            <p className="text-[9px] text-zinc-400">
+                              {formatFileSize(att.sizeBytes)} · Tap to open in Files
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* 2. Map through subsequent replies */}
@@ -2889,6 +3159,26 @@ export const AppScreens: React.FC<AppScreensProps> = ({
 
                       {/* Body Text with copy buttons */}
                       <EmailBodyWithCopyButtons content={rep.body} />
+                      {rep.attachments && rep.attachments.length > 0 && (
+                        <div className="mt-2.5 pt-2.5 border-t border-white/10 space-y-1.5">
+                          {rep.attachments.map((att) => (
+                            <button
+                              key={att.fileId}
+                              type="button"
+                              onClick={() => openFileInFilesApp(att)}
+                              className="w-full p-2 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-400/25 flex items-center gap-2 text-left transition cursor-pointer"
+                            >
+                              <FileText className="w-4 h-4 text-sky-400 shrink-0" />
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[10.5px] font-bold truncate">{att.name}</p>
+                                <p className="text-[8.5px] text-zinc-400">
+                                  {formatFileSize(att.sizeBytes)} · Open in Files
+                                </p>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -2954,14 +3244,60 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                   </div>
 
                   {/* Message body input */}
-                  <div className="flex-grow py-3 flex flex-col min-h-[140px]">
+                  <div className="flex-grow py-3 flex flex-col min-h-[120px]">
                     <textarea
                       placeholder="Type details or requested info..."
                       value={replyBody}
                       onChange={(e) => setReplyBody(e.target.value)}
-                      className="w-full flex-grow bg-transparent text-xs focus:outline-hidden text-inherit border-none resize-none p-0 focus:ring-0 min-h-[125px] leading-relaxed"
+                      className="w-full flex-grow bg-transparent text-xs focus:outline-hidden text-inherit border-none resize-none p-0 focus:ring-0 min-h-[110px] leading-relaxed"
                     />
                   </div>
+
+                  {canShareRealFiles && (
+                    <div className="pb-2.5 space-y-1.5 shrink-0">
+                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-400/30 text-sky-400 text-[10px] font-bold cursor-pointer">
+                        <Paperclip className="w-3 h-3" />
+                        <span>Attach File</span>
+                        <input
+                          type="file"
+                          multiple
+                          className="hidden"
+                          onChange={async (e) => {
+                            const list = Array.from(e.target.files || []) as File[];
+                            if (list.length === 0) return;
+                            e.target.value = '';
+                            const metas: FileAttachmentMeta[] = [];
+                            for (const f of list) {
+                              const { meta } = await registerSessionFile(f, 'mail');
+                              metas.push(meta);
+                            }
+                            setReplyAttachments((prev) => [...prev, ...metas]);
+                          }}
+                        />
+                      </label>
+                      {replyAttachments.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {replyAttachments.map((att) => (
+                            <span
+                              key={att.fileId}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/10 text-[9px]"
+                            >
+                              <span className="truncate max-w-[110px]">{att.name}</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setReplyAttachments((prev) => prev.filter((x) => x.fileId !== att.fileId))
+                                }
+                                className="text-rose-400 cursor-pointer"
+                              >
+                                <X className="w-2.5 h-2.5" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Submit buttons */}
                   <button
@@ -3207,8 +3543,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 id="photos_reset_wallpaper_btn"
                 type="button"
                 onClick={() => {
-                  setWallpaper(DEFAULT_WALLPAPER);
-                  setWallpaperUploadNotice({ type: 'success', msg: 'Restored default system wallpaper.' });
+                  applyWallpaperWithFoldPrompt(DEFAULT_WALLPAPER, 'Default Wallpaper');
                   addLog('Wallpaper: Restored default system gradient.');
                 }}
                 className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[10px] font-semibold text-zinc-200 cursor-pointer shrink-0"
@@ -3231,20 +3566,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                     <div
                       key={photo.id}
                       onClick={() => {
-                        void setHeavyItem('systemWallpaper', photo.dataUrl).catch(() => {});
-                        try {
-                          localStorage.setItem('systemWallpaper', photo.dataUrl);
-                          if (photo.dataUrl.startsWith('data:') && photo.dataUrl.length > 10_000) {
-                            localStorage.removeItem('ios_wallpaper');
-                          } else {
-                            localStorage.setItem('ios_wallpaper', photo.dataUrl);
-                          }
-                        } catch {}
-                        setWallpaper(photo.dataUrl);
-                        setWallpaperUploadNotice({
-                          type: 'success',
-                          msg: `Applied "${photo.name}" as wallpaper.`
-                        });
+                        applyWallpaperWithFoldPrompt(photo.dataUrl, photo.name);
                       }}
                       className={`aspect-square rounded-xl overflow-hidden relative group cursor-pointer border-2 transition ${
                         isCurrent ? 'border-emerald-400' : 'border-zinc-800 hover:border-zinc-600'
@@ -3359,6 +3681,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
             </div>
           </div>
         )}
+        {renderFoldWallpaperModal()}
       </div>
     );
   };
@@ -4548,32 +4871,40 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                       Current Chassis
                     </p>
                     <h3 className="text-base font-extrabold tracking-tight text-white">
-                      {isAndroid
-                        ? androidPhoneName
-                        : deviceModel === 'standard'
-                          ? 'iPhone 17 Standard'
-                          : formatDeviceModelLabel(deviceModel)}
+                      {deviceDisplayName === 'iPhone 17'
+                        ? 'iPhone 17 Standard'
+                        : deviceDisplayName}
                     </h3>
                   </div>
                 </div>
                 <span
                   className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0 ${
-                    isAndroid
-                      ? 'bg-sky-500/20 text-sky-300 border border-sky-400/30'
-                      : isModernShell
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
-                        : 'bg-zinc-800 text-zinc-300 border border-zinc-700'
+                    isSamsungZFold8
+                      ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-400/30'
+                      : isAndroid
+                        ? 'bg-sky-500/20 text-sky-300 border border-sky-400/30'
+                        : isModernShell
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                          : 'bg-zinc-800 text-zinc-300 border border-zinc-700'
                   }`}
                 >
-                  {isAndroid ? 'Android' : isModernShell ? 'Active' : 'Base'}
+                  {isSamsungZFold8 ? 'Samsung' : isAndroid ? 'Android' : isModernShell ? 'Active' : 'Base'}
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-2 pt-1 text-left">
                 <div className="bg-white/5 rounded-xl p-2.5 border border-white/10">
                   <p className="text-[9px] uppercase tracking-wider text-zinc-400 font-semibold">Color Finish</p>
-                  <p className="text-xs font-bold text-white mt-0.5">
-                    {formatChassisColorLabel(chassisColor)}
+                  <p className="text-xs font-bold text-white mt-0.5 flex items-center gap-1.5">
+                    <span
+                      className="w-3 h-3 rounded-full border border-white/25 inline-block shrink-0"
+                      style={{
+                        background:
+                          PHONE_CHASSIS_COLOR_OPTIONS.find((c) => c.id === chassisColor)?.swatchStyle ||
+                          '#52525b',
+                      }}
+                    />
+                    <span className="truncate">{formatChassisColorLabel(chassisColor)}</span>
                   </p>
                 </div>
                 <div className="bg-white/5 rounded-xl p-2.5 border border-white/10">
@@ -4584,24 +4915,28 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 </div>
                 <div className="bg-white/5 rounded-xl p-2.5 border border-white/10">
                   <p className="text-[9px] uppercase tracking-wider text-zinc-400 font-semibold">
-                    {isAndroid ? 'Display Style' : 'Dimensions'}
+                    {isSamsungZFold8 ? 'Form Factor' : isAndroid ? 'Display Style' : 'Dimensions'}
                   </p>
                   <p className="text-xs font-bold text-white mt-0.5 tabular-nums">
-                    {isAndroid
-                      ? androidInterfaceType === 'punchhole'
-                        ? 'Punch-Hole · Bezels'
-                        : 'Waterdrop · Bezels'
-                      : isIPhone17Air
-                        ? 'Ultra-Thin 5.6 mm'
-                        : isIPhone17Pro
-                          ? '70.6 × 146.6 mm'
-                          : isIPhone16Pro
-                            ? '71.5 × 149.6 mm'
-                            : isIPhone16Plus
-                              ? '77.8 × 160.9 mm'
-                              : isIPhone16
-                                ? '71.6 × 147.6 mm'
-                                : 'Standard Frame'}
+                    {isSamsungZFold8
+                      ? foldUnfolded ? 'Unfolded Tablet' : `Folded · Screen ${foldActiveScreen}`
+                      : isGenericAndroid
+                        ? androidInterfaceType === 'punchhole'
+                          ? 'Punch-Hole · Bezels'
+                          : 'Waterdrop · Bezels'
+                        : isIPhone18Pro
+                          ? 'Curved Pro · A19'
+                          : isIPhone17Air
+                            ? 'Ultra-Thin 5.6 mm'
+                            : isIPhone17Pro
+                              ? '70.6 × 146.6 mm'
+                              : isIPhone16Pro
+                                ? '71.5 × 149.6 mm'
+                                : isIPhone16Plus
+                                  ? '77.8 × 160.9 mm'
+                                  : isIPhone16
+                                    ? '71.6 × 147.6 mm'
+                                    : 'Standard Frame'}
                   </p>
                 </div>
                 <div className="bg-white/5 rounded-xl p-2.5 border border-white/10">
@@ -4616,9 +4951,28 @@ export const AppScreens: React.FC<AppScreensProps> = ({
             {/* Upgrade Features Checklist */}
             <div className="bg-white rounded-2xl border border-zinc-200/70 p-3.5 space-y-2.5 shadow-xs text-left">
               <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider">
-                {isAndroid ? `${androidPhoneName} (Android)` : formatDeviceModelLabel(deviceModel)} Hardware Details
+                {isSamsungZFold8
+                  ? 'Samsung Z Fold 8 Hardware Details'
+                  : isGenericAndroid
+                    ? `${androidPhoneName} (Android) Hardware Details`
+                    : `${formatDeviceModelLabel(deviceModel)} Hardware Details`}
               </p>
-              {isAndroid ? (
+              {isSamsungZFold8 ? (
+                <div className="space-y-2 text-xs text-zinc-700">
+                  <div className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                    <span>Foldable dual-screen Samsung chassis with center hinge, Unfold/Fold mode, and Multitask split-screen.</span>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                    <span>4,800 mAh battery, dual-screen wallpaper controls, and Google Account (@gmail.com) sync.</span>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                    <span>Supports real file uploads in Mail, WhatsApp, Meta Business Suite, and Messenger with the Files viewer.</span>
+                  </div>
+                </div>
+              ) : isGenericAndroid ? (
                 <div className="space-y-2 text-xs text-zinc-700">
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
@@ -4631,6 +4985,21 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
                     <span>Face Unlock biometrics, Google Account (@gmail.com) sync, and Settings / Control Center mute control.</span>
+                  </div>
+                </div>
+              ) : isIPhone18Pro ? (
+                <div className="space-y-2 text-xs text-zinc-700">
+                  <div className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                    <span>A19 chip, 5,200 mAh battery, curvier titanium frame, and smaller compact Dynamic Island that expands for alerts.</span>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                    <span>Ultra-sharp high-resolution screenshot capture pipeline and Action Button customization.</span>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                    <span>Supports real file uploads in Mail, WhatsApp, Meta Business Suite, and Messenger with the Files viewer.</span>
                   </div>
                 </div>
               ) : (
@@ -4657,7 +5026,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 <div className="font-bold flex items-center gap-1.5 text-zinc-900">
                   <Check className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>
-                    Running {isAndroid ? androidPhoneName : formatDeviceModelLabel(deviceModel)} Hardware
+                    Running {deviceDisplayName} Hardware
                   </span>
                 </div>
                 <p className="text-[11px] text-zinc-600">
@@ -5126,7 +5495,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                     </div>
                     <div>
                       <h4 className="text-xs font-bold text-zinc-900">
-                        {isAndroid ? `${androidPhoneName} Face Unlock` : 'iPhone Unlock with Face ID'}
+                        {isAndroid ? `${deviceDisplayName} Face Unlock` : 'iPhone Unlock with Face ID'}
                       </h4>
                       <p className="text-[10px] text-zinc-500 mt-0.5">
                         {faceIdEnabled
@@ -5160,6 +5529,121 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                   </button>
                 </div>
               </div>
+
+              {(isSamsungZFold8 || isGenericAndroid) && (
+                <div
+                  id="settings_fingerprint_card"
+                  className="bg-white rounded-2xl border border-zinc-200/70 p-3.5 space-y-3"
+                >
+                  {isGenericAndroid && (
+                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-zinc-100">
+                      <div className="min-w-0">
+                        <h4 className="text-xs font-bold text-zinc-900">
+                          Side Fingerprint Hardware
+                        </h4>
+                        <p className="text-[10px] text-zinc-500 mt-0.5">
+                          Manually update if this {deviceDisplayName} has a side power-button sensor
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0 bg-zinc-100 p-0.5 rounded-lg border border-zinc-200/80">
+                        <button
+                          id="settings_android_side_fp_yes"
+                          type="button"
+                          onClick={() => {
+                            updateAndroidHasSideFingerprint(true);
+                            addLog(`Settings: ${deviceDisplayName} side fingerprint hardware set to Yes`);
+                          }}
+                          className={`px-2.5 py-1 rounded-md text-[10px] font-bold transition cursor-pointer ${
+                            androidHasSideFingerprint
+                              ? 'bg-emerald-500 text-white shadow-xs'
+                              : 'text-zinc-600 hover:text-zinc-900'
+                          }`}
+                        >
+                          Yes
+                        </button>
+                        <button
+                          id="settings_android_side_fp_no"
+                          type="button"
+                          onClick={() => {
+                            updateAndroidHasSideFingerprint(false);
+                            if (fingerprintEnabled) {
+                              updateFingerprintEnabled(false);
+                            }
+                            addLog(`Settings: ${deviceDisplayName} side fingerprint hardware set to No`);
+                          }}
+                          className={`px-2.5 py-1 rounded-md text-[10px] font-bold transition cursor-pointer ${
+                            !androidHasSideFingerprint
+                              ? 'bg-zinc-800 text-white shadow-xs'
+                              : 'text-zinc-600 hover:text-zinc-900'
+                          }`}
+                        >
+                          No
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {hasFingerprintHardware ? (
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-600 flex items-center justify-center shrink-0">
+                          <Fingerprint className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <h4 className="text-xs font-bold text-zinc-900">
+                            {isSamsungZFold8
+                              ? 'In-Display Fingerprint (Below Screen)'
+                              : 'Side Fingerprint Sensor'}
+                          </h4>
+                          <p className="text-[10px] text-zinc-500 mt-0.5">
+                            {fingerprintEnabled
+                              ? isSamsungZFold8
+                                ? 'Active — touch the sensor below the Lock Screen to unlock instantly (no animation)'
+                                : 'Active — touch the side power button on Lock Screen to unlock instantly (no animation)'
+                              : 'Off — enable manually to unlock instantly with a single touch'}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        id="settings_toggle_fingerprint_btn"
+                        type="button"
+                        role="switch"
+                        aria-checked={fingerprintEnabled}
+                        onClick={() => {
+                          const next = !fingerprintEnabled;
+                          updateFingerprintEnabled(next);
+                          addLog(
+                            `Settings: ${isSamsungZFold8 ? 'In-Display' : 'Side'} Fingerprint ${
+                              next ? 'Activated' : 'Deactivated'
+                            }`
+                          );
+                        }}
+                        className={`w-12 h-7 rounded-full p-0.5 transition-colors cursor-pointer shrink-0 ${
+                          fingerprintEnabled ? 'bg-sky-500' : 'bg-zinc-300'
+                        }`}
+                      >
+                        <span
+                          className={`block w-6 h-6 rounded-full bg-white shadow transition-transform ${
+                            fingerprintEnabled ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2.5 opacity-70">
+                      <div className="w-9 h-9 rounded-xl bg-zinc-200 text-zinc-500 flex items-center justify-center shrink-0">
+                        <Fingerprint className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-bold text-zinc-700">Side Fingerprint: Not on this device</h4>
+                        <p className="text-[10px] text-zinc-500 mt-0.5">
+                          Select Yes above to manually enable side fingerprint hardware.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Passcode Configuration Section */}
@@ -5564,18 +6048,22 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                   <Lock className="w-4 h-4" />
                 </div>
                 <span className="text-xs font-semibold text-zinc-900">
-                  {isAndroid ? 'Face Unlock & Passcode' : 'Face ID & Passcode'}
+                  {isSamsungZFold8 || (isGenericAndroid && androidHasSideFingerprint)
+                    ? 'Biometrics & Passcode'
+                    : isAndroid
+                      ? 'Face Unlock & Passcode'
+                      : 'Face ID & Passcode'}
                 </span>
               </div>
               <div className="flex items-center gap-1.5 text-zinc-400">
                 <span className="text-[11px] font-medium">
-                  {faceIdEnabled && passcodeEnabled
-                    ? isAndroid ? 'Face Unlock · PIN' : 'Face ID · PIN'
-                    : faceIdEnabled
-                      ? isAndroid ? 'Face Unlock' : 'Face ID'
-                      : passcodeEnabled
-                        ? formatPasscodeLabel(passcodeType)
-                        : 'Off'}
+                  {(() => {
+                    const parts: string[] = [];
+                    if (hasFingerprintHardware && fingerprintEnabled) parts.push('Fingerprint');
+                    if (faceIdEnabled) parts.push(isAndroid ? 'Face' : 'Face ID');
+                    if (passcodeEnabled) parts.push(parts.length > 0 ? 'PIN' : formatPasscodeLabel(passcodeType));
+                    return parts.length > 0 ? parts.join(' · ') : 'Off';
+                  })()}
                 </span>
                 <ChevronRight className="w-4 h-4" />
               </div>
@@ -5647,70 +6135,260 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                     isAndroid ? 'text-sky-600' : isModernShell ? 'text-amber-600' : 'text-zinc-500'
                   }`}
                 >
-                  {isAndroid ? androidPhoneName : formatDeviceModelLabel(deviceModel)}
+                  {deviceDisplayName}
                 </span>
                 <ChevronRight className="w-4 h-4" />
               </div>
             </button>
             <div className="border-t border-zinc-100" />
-            <button
-              id="settings_view_phone_back_btn"
-              type="button"
-              onClick={() => {
-                window.dispatchEvent(
-                  new CustomEvent('ios_toggle_phone_back', { detail: { showBack: true } })
-                );
-              }}
-              className="w-full px-3.5 py-3 flex items-center justify-between hover:bg-zinc-50 active:bg-zinc-100 transition cursor-pointer min-h-[48px]"
-            >
-              <div className="flex items-center gap-2.5">
-                <div
-                  className="w-7 h-7 rounded-lg text-white flex items-center justify-center shrink-0 shadow-xs"
-                  style={{
-                    background:
-                      PHONE_CHASSIS_COLOR_OPTIONS.find((c) => c.id === chassisColor)?.swatchStyle ||
-                      'linear-gradient(145deg, #f78b45 0%, #dc5e1e 100%)',
+            {isSamsungZFold8 ? (
+              <>
+                {/* Fold / Unfold Toggle */}
+                <button
+                  id="settings_zfold_toggle_fold_btn"
+                  type="button"
+                  onClick={() => {
+                    const nextUnfolded = !foldUnfolded;
+                    setFoldUnfolded(nextUnfolded);
+                    if (!nextUnfolded) {
+                      dispatchFoldMultitask(null, null);
+                    }
+                    onTriggerNotification(
+                      'Samsung Z Fold 8',
+                      nextUnfolded ? 'Unfolded to main tablet display.' : 'Folded to single cover display.'
+                    );
                   }}
+                  className="w-full px-3.5 py-3 flex items-center justify-between hover:bg-zinc-50 active:bg-zinc-100 transition cursor-pointer min-h-[48px]"
                 >
-                  <RefreshCw
-                    className={`w-4 h-4 ${
-                      chassisColor === 'silver' ||
-                      chassisColor === 'cloudwhite' ||
-                      chassisColor === 'lightgold' ||
-                      chassisColor === 'white' ||
-                      chassisColor === 'whitetitanium'
-                        ? 'text-zinc-700'
-                        : 'text-white'
-                    }`}
-                  />
-                </div>
-                <span className="text-xs font-semibold text-zinc-900">
-                  View Back of {isAndroid ? androidPhoneName : formatDeviceModelLabel(deviceModel)}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 text-zinc-400">
-                <span
-                  className={`text-[11px] font-medium ${
-                    chassisColor === 'skyblue'
-                      ? 'text-sky-600'
-                      : chassisColor === 'lightgold'
-                        ? 'text-amber-700'
-                        : chassisColor === 'silver' ||
-                            chassisColor === 'cloudwhite' ||
-                            chassisColor === 'spaceblack' ||
-                            chassisColor === 'black' ||
-                            chassisColor === 'ash'
-                          ? 'text-zinc-700'
-                          : isAndroid
-                            ? 'text-sky-700'
-                            : 'text-orange-600'
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                      <Layers className="w-4 h-4" />
+                    </div>
+                    <span className="text-xs font-semibold text-zinc-900">
+                      {foldUnfolded ? 'Fold' : 'Unfold'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-zinc-400">
+                    <span className="text-[11px] font-medium text-indigo-600">
+                      {foldUnfolded ? 'Switch to cover screen' : 'Expand to big screen'}
+                    </span>
+                    <ChevronRight className="w-4 h-4" />
+                  </div>
+                </button>
+                <div className="border-t border-zinc-100" />
+                {foldUnfolded ? (
+                  <button
+                    id="settings_view_phone_back_btn"
+                    type="button"
+                    onClick={() => {
+                      window.dispatchEvent(
+                        new CustomEvent('ios_toggle_phone_back', { detail: { showBack: true } })
+                      );
+                    }}
+                    className="w-full px-3.5 py-3 flex items-center justify-between hover:bg-zinc-50 active:bg-zinc-100 transition cursor-pointer min-h-[48px]"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 shadow-xs border border-black/10"
+                        style={{
+                          background:
+                            PHONE_CHASSIS_COLOR_OPTIONS.find((c) => c.id === chassisColor)?.swatchStyle ||
+                            '#52525b',
+                        }}
+                      >
+                        <RefreshCw
+                          className={`w-4 h-4 ${
+                            [
+                              'silver',
+                              'cloudwhite',
+                              'lightgold',
+                              'white',
+                              'whitetitanium',
+                              'cream',
+                              'lavender',
+                              'pistachio',
+                              'glacier',
+                              'deserttitanium',
+                            ].includes(chassisColor)
+                              ? 'text-zinc-800'
+                              : 'text-white'
+                          }`}
+                        />
+                      </div>
+                      <span className="text-xs font-semibold text-zinc-900">
+                        View Back of Samsung Z Fold 8
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-zinc-400">
+                      <span
+                        className="text-[11px] font-medium"
+                        style={{
+                          color:
+                            chassisColor === 'lavender'
+                              ? '#6b5b87'
+                              : chassisColor === 'pistachio'
+                                ? '#4d6b64'
+                                : chassisColor === 'cream'
+                                  ? '#52525b'
+                                  : chassisColor === 'graphite'
+                                    ? '#374151'
+                                    : PHONE_CHASSIS_COLOR_OPTIONS.find((c) => c.id === chassisColor)?.accentHex ||
+                                      '#52525b',
+                        }}
+                      >
+                        {formatChassisColorLabel(chassisColor)} · Flip Phone
+                      </span>
+                      <ChevronRight className="w-4 h-4" />
+                    </div>
+                  </button>
+                ) : (
+                  <button
+                    id="settings_zfold_other_screen_btn"
+                    type="button"
+                    onClick={() => {
+                      const nextScreen = foldActiveScreen === 1 ? 2 : 1;
+                      setFoldActiveScreen(nextScreen);
+                      onTriggerNotification(
+                        'Samsung Z Fold 8',
+                        nextScreen === 2
+                          ? 'Switched to Screen 2 (no front camera).'
+                          : 'Switched to Screen 1 (with front camera).'
+                      );
+                    }}
+                    className="w-full px-3.5 py-3 flex items-center justify-between hover:bg-zinc-50 active:bg-zinc-100 transition cursor-pointer min-h-[48px]"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-7 h-7 rounded-lg bg-sky-600 text-white flex items-center justify-center shrink-0">
+                        <Smartphone className="w-4 h-4" />
+                      </div>
+                      <span className="text-xs font-semibold text-zinc-900">Other Screen</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-zinc-400">
+                      <span className="text-[11px] font-medium text-sky-600">
+                        Screen {foldActiveScreen} → Screen {foldActiveScreen === 1 ? 2 : 1}
+                      </span>
+                      <ChevronRight className="w-4 h-4" />
+                    </div>
+                  </button>
+                )}
+                <div className="border-t border-zinc-100" />
+                <button
+                  id="settings_zfold_multitask_btn"
+                  type="button"
+                  disabled={!foldUnfolded}
+                  onClick={() => {
+                    if (!foldUnfolded) return;
+                    setIsMultitaskPickerOpen(true);
+                  }}
+                  className={`w-full px-3.5 py-3 flex items-center justify-between transition min-h-[48px] ${
+                    foldUnfolded
+                      ? 'hover:bg-zinc-50 active:bg-zinc-100 cursor-pointer'
+                      : 'opacity-45 cursor-not-allowed bg-zinc-50'
                   }`}
                 >
-                  {formatChassisColorLabel(chassisColor)} · Flip Phone
-                </span>
-                <ChevronRight className="w-4 h-4" />
-              </div>
-            </button>
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-lg bg-violet-600 text-white flex items-center justify-center shrink-0">
+                      <Columns2 className="w-4 h-4" />
+                    </div>
+                    <span className="text-xs font-semibold text-zinc-900">Multitask</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-zinc-400">
+                    <span className={`text-[11px] font-medium ${foldUnfolded ? 'text-violet-600' : 'text-zinc-500'}`}>
+                      {foldUnfolded ? 'Run 2 apps side-by-side' : 'Unfold first'}
+                    </span>
+                    <ChevronRight className="w-4 h-4" />
+                  </div>
+                </button>
+              </>
+            ) : (
+              <button
+                id="settings_view_phone_back_btn"
+                type="button"
+                onClick={() => {
+                  window.dispatchEvent(
+                    new CustomEvent('ios_toggle_phone_back', { detail: { showBack: true } })
+                  );
+                }}
+                className="w-full px-3.5 py-3 flex items-center justify-between hover:bg-zinc-50 active:bg-zinc-100 transition cursor-pointer min-h-[48px]"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 shadow-xs border border-black/10"
+                    style={{
+                      background:
+                        PHONE_CHASSIS_COLOR_OPTIONS.find((c) => c.id === chassisColor)?.swatchStyle ||
+                        '#52525b',
+                    }}
+                  >
+                    <RefreshCw
+                      className={`w-4 h-4 ${
+                        [
+                          'silver',
+                          'cloudwhite',
+                          'lightgold',
+                          'white',
+                          'whitetitanium',
+                          'cream',
+                          'lavender',
+                          'pistachio',
+                          'glacier',
+                          'deserttitanium',
+                        ].includes(chassisColor)
+                          ? 'text-zinc-800'
+                          : 'text-white'
+                      }`}
+                    />
+                  </div>
+                  <span className="text-xs font-semibold text-zinc-900">
+                    View Back of {deviceDisplayName}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 text-zinc-400">
+                  <span
+                    className="text-[11px] font-medium"
+                    style={{
+                      color:
+                        chassisColor === 'burgundy'
+                          ? '#632340'
+                          : chassisColor === 'glacier'
+                            ? '#4e6c8b'
+                            : chassisColor === 'lavender'
+                              ? '#6b5b87'
+                              : chassisColor === 'pistachio'
+                                ? '#4d6b64'
+                                : chassisColor === 'graphite'
+                                  ? '#374151'
+                                  : chassisColor === 'orange'
+                                    ? '#c2410c'
+                                    : chassisColor === 'skyblue'
+                                      ? '#0284c7'
+                                      : chassisColor === 'ultramarine'
+                                        ? '#4338ca'
+                                        : chassisColor === 'teal'
+                                          ? '#0f766e'
+                                          : chassisColor === 'pink'
+                                            ? '#be185d'
+                                            : chassisColor === 'darkred'
+                                              ? '#8b1420'
+                                              : chassisColor === 'navyblue'
+                                                ? '#1b2f57'
+                                                : chassisColor === 'blue'
+                                                  ? '#1d4ed8'
+                                                  : chassisColor === 'deserttitanium'
+                                                    ? '#8b6a4e'
+                                                    : chassisColor === 'naturaltitanium'
+                                                      ? '#6b675d'
+                                                      : chassisColor === 'lightgold'
+                                                        ? '#a16207'
+                                                        : '#52525b',
+                    }}
+                  >
+                    {formatChassisColorLabel(chassisColor)} · Flip Phone
+                  </span>
+                  <ChevronRight className="w-4 h-4" />
+                </div>
+              </button>
+            )}
             <div className="border-t border-zinc-100" />
             <button
               id="settings_reset_iphone_menu_btn"
@@ -5723,7 +6401,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                   <RotateCcw className="w-4 h-4" />
                 </div>
                 <span className="text-xs font-semibold text-zinc-900">
-                  Reset {isAndroid ? androidPhoneName : 'iPhone'}
+                  Reset {isAndroid ? deviceDisplayName : 'iPhone'}
                 </span>
               </div>
               <div className="flex items-center gap-1.5 text-zinc-400">
@@ -5979,7 +6657,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
           {/* Quick Custom Simulator Customization Options */}
           <div className="space-y-1.5">
             <p className="text-[8px] font-bold text-zinc-400 uppercase tracking-widest ml-1">
-              {isAndroid ? `Simulated ${androidPhoneName} Device` : 'Simulated Settings Device'}
+              {isAndroid ? `Simulated ${deviceDisplayName} Device` : 'Simulated Settings Device'}
             </p>
             <div className="bg-white rounded-2xl border border-zinc-200/50 p-1 divide-y divide-zinc-100">
               <div className="p-2.5 flex justify-between items-center text-xs gap-2">
@@ -6003,8 +6681,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                       id="settings_reset_wallpaper_btn"
                       type="button"
                       onClick={() => {
-                        setWallpaper(DEFAULT_WALLPAPER);
-                        setWallpaperUploadNotice({ type: 'success', msg: 'Restored default system wallpaper.' });
+                        applyWallpaperWithFoldPrompt(DEFAULT_WALLPAPER, 'Default Wallpaper');
                       }}
                       className="text-[10px] font-bold text-rose-600 hover:text-rose-700 cursor-pointer"
                     >
@@ -6046,34 +6723,55 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-1" id="settings_wallpapers">
-                  {[
-                    { id: 'ios18', name: 'Original Sage' },
-                    { id: 'solaris', name: 'Solaris Peach' },
-                    { id: 'aurora', name: 'Aurora Forest' },
-                    { id: 'dark_neon', name: 'Midnight Neon' }
-                  ].map(w => (
-                    <button
-                      id={`wp_toggle_btn_${w.id}`}
-                      key={w.id}
-                      onClick={() => {
-                        if (w.id === 'ios18') setWallpaper('linear-gradient(135deg, #e3f0e5 0%, #bfdad0 25%, #daebd3 50%, #bbc5de 75%, #a6bcd8 100%)');
-                        if (w.id === 'solaris') setWallpaper('linear-gradient(135deg, #fffcf0 0%, #ffebcc 33%, #ffe0b3 66%, #ffd1b3 100%)');
-                        if (w.id === 'aurora') setWallpaper('linear-gradient(135deg, #1e3c72 0%, #2a5298 40%, #20b2aa 100%)');
-                        if (w.id === 'dark_neon') setWallpaper('linear-gradient(135deg, #0f0c20 0%, #1a103c 50%, #05040a 100%)');
-                      }}
-                      className="py-1.5 px-1 rounded bg-zinc-100 font-mono hover:bg-zinc-200 text-[8px] truncate font-bold text-zinc-600 block active:scale-95 cursor-pointer"
-                    >
-                      {w.name}
-                    </button>
-                  ))}
+                <div className="grid grid-cols-2 gap-2" id="settings_wallpapers">
+                  {getWallpapersForDevice(deviceModel).map((w) => {
+                    const isActive = wallpaper === w.value;
+                    return (
+                      <button
+                        id={`wp_toggle_btn_${w.id}`}
+                        key={w.id}
+                        type="button"
+                        onClick={() => applyWallpaperWithFoldPrompt(w.value, w.name)}
+                        className={`relative h-24 rounded-xl overflow-hidden border-2 transition active:scale-[0.97] cursor-pointer text-left group ${
+                          isActive
+                            ? 'border-sky-500 shadow-[0_0_0_2px_rgba(14,165,233,0.25)]'
+                            : 'border-zinc-200 hover:border-zinc-400'
+                        }`}
+                      >
+                        <div
+                          className="absolute inset-0 transition-transform duration-300 group-hover:scale-105"
+                          style={getWallpaperStyle(w.value)}
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
+                        {w.badge && (
+                          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-black/55 backdrop-blur-sm text-[7px] font-bold text-white uppercase tracking-wider">
+                            {w.badge}
+                          </span>
+                        )}
+                        {isActive && (
+                          <span className="absolute top-1.5 left-1.5 w-4 h-4 rounded-full bg-sky-500 text-white flex items-center justify-center shadow">
+                            <Check className="w-2.5 h-2.5" />
+                          </span>
+                        )}
+                        <div className="absolute bottom-1.5 inset-x-2">
+                          <p className="text-[9.5px] font-bold text-white truncate drop-shadow">{w.name}</p>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
               <div className="p-2.5 flex justify-between items-center text-xs">
                 <span className="font-semibold text-zinc-700 flex items-center gap-1.5"><Cpu className="w-3.5 h-3.5 text-blue-500" /> {isAndroid ? 'System & OS' : 'Chip Model'}</span>
                 <span className="font-mono text-zinc-400 text-[10px]">
-                  {isAndroid ? `${androidPhoneName} · Android OS` : 'Apple A19 Bionic SP'}
+                  {isSamsungZFold8
+                    ? 'Samsung Galaxy Z Fold 8 · Android OS'
+                    : isGenericAndroid
+                      ? `${androidPhoneName} · Android OS`
+                      : isIPhone18Pro
+                        ? 'Apple A19 chip'
+                        : 'Apple A19 Bionic SP'}
                 </span>
               </div>
 
@@ -6084,7 +6782,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                     style={{
                       background:
                         PHONE_CHASSIS_COLOR_OPTIONS.find((c) => c.id === chassisColor)?.swatchStyle ||
-                        'linear-gradient(145deg, #f78b45 0%, #dc5e1e 100%)',
+                        '#52525b',
                     }}
                   />
                   <span>Phone Color</span>
@@ -6205,7 +6903,11 @@ export const AppScreens: React.FC<AppScreensProps> = ({
           <div className="bg-zinc-900 text-white rounded-2xl border border-zinc-800 p-3 text-center space-y-1">
             <Info className="w-6 h-6 text-indigo-400 mx-auto" />
             <h4 className="text-[10px] font-bold uppercase tracking-wider text-indigo-300">
-              {isAndroid ? `${androidPhoneName} · Android Simulator` : `${formatDeviceModelLabel(deviceModel)} Simulator`}
+              {isSamsungZFold8
+                ? 'Samsung Z Fold 8 Simulator'
+                : isGenericAndroid
+                  ? `${androidPhoneName} · Android Simulator`
+                  : `${formatDeviceModelLabel(deviceModel)} Simulator`}
             </h4>
             <p className="text-[8px] text-zinc-400 leading-normal">
               Built with high-contrast Tailwind styling and strict interactive state controllers for professional web presentations.
@@ -6219,6 +6921,85 @@ export const AppScreens: React.FC<AppScreensProps> = ({
           onTriggerNotification={onTriggerNotification}
           addLog={addLog}
         />
+
+        {isMultitaskPickerOpen && isSamsungZFold8 && foldUnfolded && (
+          <div className="absolute inset-0 z-[90] bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="w-full max-w-[300px] rounded-3xl bg-zinc-900 border border-white/15 p-4 space-y-3 text-left text-white shadow-2xl">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Columns2 className="w-4 h-4 text-violet-400" />
+                  <h4 className="text-xs font-extrabold">Multitask Split-Screen</h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsMultitaskPickerOpen(false)}
+                  className="text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="text-[10px] text-zinc-400">
+                Select two apps to run side-by-side simultaneously on the unfolded screen.
+              </p>
+              {(() => {
+                const apps = getInstalledSimulatorApps(storeItems).filter((a) => a.id !== 'settings');
+                return (
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className="text-[9px] font-bold uppercase tracking-wider text-zinc-400 block mb-1">
+                        App 1 (Left Side)
+                      </label>
+                      <select
+                        value={multitaskLeftApp}
+                        onChange={(e) => setMultitaskLeftApp(e.target.value)}
+                        className="w-full rounded-xl bg-zinc-800 border border-white/15 px-3 py-2 text-xs text-white"
+                      >
+                        {apps.map((a) => (
+                          <option key={a.id} value={a.id}>{a.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[9px] font-bold uppercase tracking-wider text-zinc-400 block mb-1">
+                        App 2 (Right Side)
+                      </label>
+                      <select
+                        value={multitaskRightApp}
+                        onChange={(e) => setMultitaskRightApp(e.target.value)}
+                        className="w-full rounded-xl bg-zinc-800 border border-white/15 px-3 py-2 text-xs text-white"
+                      >
+                        {apps.map((a) => (
+                          <option key={a.id} value={a.id}>{a.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                );
+              })()}
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsMultitaskPickerOpen(false)}
+                  className="py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMultitaskPickerOpen(false);
+                    dispatchFoldMultitask(multitaskLeftApp, multitaskRightApp);
+                  }}
+                  className="py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold cursor-pointer"
+                >
+                  Launch Split View
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {renderFoldWallpaperModal()}
       </div>
     );
   };
@@ -6269,7 +7050,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         <div className="px-4 pb-4 pt-12 bg-zinc-950 border-b border-zinc-900 shrink-0 flex justify-between items-center text-none">
           <h2 className="text-md font-bold text-amber-500">Clock Alarms</h2>
           <span className="text-[9px] uppercase font-mono tracking-widest text-zinc-500">
-            {isAndroid ? androidPhoneName : formatDeviceModelLabel(deviceModel)}
+            {deviceDisplayName}
           </span>
         </div>
 
@@ -6705,6 +7486,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                               androidCameraType: newProdAndroidCamera,
                               androidInterfaceType: newProdAndroidInterface,
                               androidBatteryMah: newProdAndroidBattery,
+                              androidHasSideFingerprint: newProdAndroidHasSideFingerprint,
                             }
                           : {}),
                       }
@@ -6731,6 +7513,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         setNewProdAndroidCamera('cam1');
         setNewProdAndroidBattery(5000);
         setNewProdAndroidInterface('waterdrop');
+        setNewProdAndroidHasSideFingerprint(false);
         setShopitAdminNotice({
           type: 'success',
           msg: `"${created.name}" published free to Shopit catalog (${finalImages.length} ${finalImages.length === 1 ? 'image' : 'images'}).`,
@@ -7399,11 +8182,13 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                                   className={`w-full rounded-xl p-2 text-xs text-white ${t.input}`}
                                 >
                                   <option value="Android">Android (Custom Android)</option>
+                                  <option value="Samsung Z Fold 8">Samsung Z Fold 8</option>
                                   <option value="iPhone 16 Pro">16 Pro (iPhone 16 Pro)</option>
                                   <option value="iPhone 16 Plus">16 Plus (iPhone 16 Plus)</option>
                                   <option value="iPhone 16">16 (iPhone 16)</option>
                                   <option value="iPhone 17 Pro">17 Pro (iPhone 17 Pro)</option>
                                   <option value="iPhone 17 Air">17 Air (iPhone 17 Air)</option>
+                                  <option value="iPhone 18 Pro">18 Pro (iPhone 18 Pro)</option>
                                 </select>
                               </div>
 
@@ -7568,6 +8353,44 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                                       );
                                     })}
                                   </div>
+                                </div>
+                              )}
+
+                              {isCreatingAndroid && (
+                                <div className="space-y-1.5 text-left">
+                                  <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">
+                                    Side Fingerprint Sensor
+                                  </label>
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <button
+                                      id="shopit_android_side_fp_yes"
+                                      type="button"
+                                      onClick={() => setNewProdAndroidHasSideFingerprint(true)}
+                                      className={`p-2 rounded-xl border flex items-center justify-center gap-1.5 text-[10px] font-bold transition cursor-pointer ${
+                                        newProdAndroidHasSideFingerprint
+                                          ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
+                                          : 'bg-black/30 border-white/10 text-zinc-300'
+                                      }`}
+                                    >
+                                      <Fingerprint className="w-3.5 h-3.5" />
+                                      Yes
+                                    </button>
+                                    <button
+                                      id="shopit_android_side_fp_no"
+                                      type="button"
+                                      onClick={() => setNewProdAndroidHasSideFingerprint(false)}
+                                      className={`p-2 rounded-xl border flex items-center justify-center gap-1.5 text-[10px] font-bold transition cursor-pointer ${
+                                        !newProdAndroidHasSideFingerprint
+                                          ? 'bg-zinc-700/60 border-zinc-400 text-white'
+                                          : 'bg-black/30 border-white/10 text-zinc-300'
+                                      }`}
+                                    >
+                                      No
+                                    </button>
+                                  </div>
+                                  <p className="text-[7px] text-zinc-400 leading-snug">
+                                    When Yes, user can manually activate instant side power-button fingerprint unlock in Settings.
+                                  </p>
                                 </div>
                               )}
                             </div>
@@ -8085,6 +8908,9 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                           · {formatChassisColorLabel(selectedProduct.deviceColor)} · {selectedProduct.deviceStorage || '64GB'}
                           {selectedProduct.deviceModelType === 'Android' && selectedProduct.androidBatteryMah
                             ? ` · ${selectedProduct.androidBatteryMah} mAh`
+                            : ''}
+                          {selectedProduct.deviceModelType === 'Android' && selectedProduct.androidHasSideFingerprint
+                            ? ' · Side Fingerprint'
                             : ''}
                         </span>
                       )}
@@ -9582,6 +10408,9 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                                   {it.deviceModelType === 'Android' && it.androidBatteryMah
                                     ? ` · ${it.androidBatteryMah} mAh`
                                     : ''}
+                                  {it.deviceModelType === 'Android' && it.androidHasSideFingerprint
+                                    ? ' · Side Fingerprint'
+                                    : ''}
                                 </span>
                               </div>
                               {it.isCurrentDevice ? (
@@ -9701,7 +10530,13 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                 </div>
                 <div className="min-w-0">
                   <h4 className="text-xs font-extrabold text-white">
-                    Switch {confirmSwitchDeviceItem.deviceModelType === 'Android' ? 'Android' : 'iPhone'} Device?
+                    Switch{' '}
+                    {confirmSwitchDeviceItem.deviceModelType === 'Samsung Z Fold 8'
+                      ? 'Samsung'
+                      : confirmSwitchDeviceItem.deviceModelType === 'Android'
+                        ? 'Android'
+                        : 'iPhone'}{' '}
+                    Device?
                   </h4>
                   <p className="text-[9.5px] text-sky-300 font-semibold truncate">
                     {confirmSwitchDeviceItem.deviceModelType === 'Android'
@@ -9725,10 +10560,12 @@ export const AppScreens: React.FC<AppScreensProps> = ({
               </p>
               <p className="text-[9px] text-slate-400 leading-snug bg-black/30 p-2 rounded-xl border border-white/5">
                 {confirmSwitchDeviceItem.hasBeenActivated
-                  ? `Confirming switches to that device’s saved ${confirmSwitchDeviceItem.deviceModelType === 'Android' ? 'Google' : 'iCloud'} account, apps, and hardware build.`
-                  : confirmSwitchDeviceItem.deviceModelType === 'Android'
-                    ? `Selecting Yes launches Activate ${confirmSwitchDeviceItem.androidPhoneName || DEFAULT_ANDROID_PHONE_NAME} where you can select apps to add and sign in with your @gmail.com email.`
-                    : 'Selecting Yes launches Activate iPhone where you can choose what apps/data to add, set up your iCloud & Email, and get a fresh new wallpaper.'}
+                  ? `Confirming switches to that device’s saved ${confirmSwitchDeviceItem.deviceModelType === 'Android' || confirmSwitchDeviceItem.deviceModelType === 'Samsung Z Fold 8' ? 'Google' : 'iCloud'} account, apps, and hardware build.`
+                  : confirmSwitchDeviceItem.deviceModelType === 'Samsung Z Fold 8'
+                    ? 'Selecting Yes launches Samsung Z Fold 8 activation where you can select apps to add and sign in with your @gmail.com email.'
+                    : confirmSwitchDeviceItem.deviceModelType === 'Android'
+                      ? `Selecting Yes launches Activate ${confirmSwitchDeviceItem.androidPhoneName || DEFAULT_ANDROID_PHONE_NAME} where you can select apps to add and sign in with your @gmail.com email.`
+                      : 'Selecting Yes launches Activate iPhone where you can choose what apps/data to add, set up your iCloud & Email, and get a fresh new wallpaper.'}
               </p>
 
               <div className="grid grid-cols-2 gap-2 pt-1">
@@ -9772,6 +10609,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                                     androidCameraType: targetItem.androidCameraType || DEFAULT_ANDROID_CAMERA_TYPE,
                                     androidInterfaceType: targetItem.androidInterfaceType || DEFAULT_ANDROID_INTERFACE_TYPE,
                                     androidBatteryMah: targetItem.androidBatteryMah || DEFAULT_ANDROID_BATTERY_MAH,
+                                    androidHasSideFingerprint: Boolean(targetItem.androidHasSideFingerprint),
                                   }
                                 : {}),
                             },
@@ -10830,6 +11668,12 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         } else if (!calcDisplay.includes('.')) {
           setCalcDisplay(calcDisplay + '.');
         }
+      } else if (val === 'BACK') {
+        if (calcDisplay.length <= 1 || (calcDisplay.length === 2 && calcDisplay.startsWith('-'))) {
+          setCalcDisplay('0');
+        } else {
+          setCalcDisplay(calcDisplay.slice(0, -1));
+        }
       } else {
         // Digits
         if (calcDisplay === '0' || calcShouldReset) {
@@ -10844,6 +11688,172 @@ export const AppScreens: React.FC<AppScreensProps> = ({
       }
     };
 
+    const getBtnLabel = (val: string) => {
+      switch (val) {
+        case '/': return '÷';
+        case '*': return '×';
+        case '-': return '−';
+        case 'BACK': return '⌫';
+        default: return val;
+      }
+    };
+
+    // 10A. SAMSUNG ONE UI CALCULATOR
+    if (isSamsungZFold8) {
+      const samsungRows = [
+        ['AC', '+/-', '%', '/'],
+        ['7', '8', '9', '*'],
+        ['4', '5', '6', '-'],
+        ['1', '2', '3', '+'],
+        ['0', '.', 'BACK', '=']
+      ];
+
+      const getSamsungBtnStyle = (val: string) => {
+        if (val === 'AC') {
+          return 'bg-[#1f1f22] text-[#ff6b5f] active:bg-[#323236]';
+        }
+        if (val === '=') {
+          return 'bg-[#31b55c] text-white active:bg-[#27994c] shadow-[0_4px_14px_rgba(49,181,92,0.35)]';
+        }
+        if (['/', '*', '-', '+', '%', '+/-'].includes(val)) {
+          const isActive = calcPendingOp === val && !calcShouldReset;
+          return isActive
+            ? 'bg-[#31b55c]/25 text-[#5ee687] border border-[#5ee687]/40'
+            : 'bg-[#1f1f22] text-[#55d97c] active:bg-[#2e3a32]';
+        }
+        if (val === 'BACK') {
+          return 'bg-[#1f1f22] text-[#6ee79a] active:bg-[#323236]';
+        }
+        return 'bg-[#17171a] text-white active:bg-[#2e2e33]';
+      };
+
+      return (
+        <div
+          className="flex flex-col h-full bg-[#010102] text-white px-4 pb-5 pt-11 font-sans select-none justify-between"
+          id="calculator_app_container"
+        >
+          {/* Display Area */}
+          <div className="flex-1 flex flex-col justify-end pb-3 border-b border-zinc-800/80 mb-3">
+            <div className="flex items-center justify-between px-1 mb-auto pt-1 text-zinc-500 text-[10px] font-semibold tracking-wider uppercase">
+              <span>Calculator</span>
+              <span className="text-[#55d97c] font-bold">One UI</span>
+            </div>
+            <div className="text-right pr-2">
+              {calcEquation && (
+                <p className="text-zinc-400 text-sm mb-1 font-normal tracking-wide min-h-[20px]">
+                  {calcEquation}
+                </p>
+              )}
+              <h1 className="text-5xl font-light tracking-tight text-white truncate tabular-nums">
+                {calcDisplay}
+              </h1>
+            </div>
+          </div>
+
+          {/* Toolbar strip */}
+          <div className="flex items-center justify-between px-2 pb-3 text-[10px] text-zinc-500 font-semibold">
+            <div className="flex items-center gap-4">
+              <span className="text-zinc-400">History</span>
+              <span>Units</span>
+              <span>Scientific</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleCalcPress('BACK')}
+              className="text-[#55d97c] hover:text-[#7cf0a0] text-sm cursor-pointer active:scale-90 transition px-1"
+              aria-label="Backspace"
+            >
+              ⌫
+            </button>
+          </div>
+
+          {/* One UI circular keypad */}
+          <div className="grid grid-cols-4 gap-2.5 pb-1" id="calc_buttons_grid">
+            {samsungRows.flat().map((btn) => (
+              <button
+                key={btn}
+                id={`calc_btn_${btn === '.' ? 'dot' : btn}`}
+                type="button"
+                onClick={() => handleCalcPress(btn)}
+                className={`h-[58px] rounded-full flex items-center justify-center text-xl font-medium transition-all active:scale-95 cursor-pointer ${getSamsungBtnStyle(btn)}`}
+              >
+                {btn === 'AC' ? 'C' : getBtnLabel(btn)}
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    // 10B. ANDROID MATERIAL YOU CALCULATOR
+    if (isGenericAndroid) {
+      const androidRows = [
+        ['AC', '+/-', '%', '/'],
+        ['7', '8', '9', '*'],
+        ['4', '5', '6', '-'],
+        ['1', '2', '3', '+'],
+        ['0', '.', 'BACK', '=']
+      ];
+
+      const getAndroidBtnStyle = (val: string) => {
+        if (val === 'AC') {
+          return 'bg-[#4f3b4a] text-[#ffd8ee] active:bg-[#664b5f]';
+        }
+        if (val === '=') {
+          return 'bg-[#a8c7fa] text-[#062e6f] active:bg-[#d3e3fd] shadow-sm';
+        }
+        if (['/', '*', '-', '+', '%', '+/-'].includes(val)) {
+          const isActive = calcPendingOp === val && !calcShouldReset;
+          return isActive
+            ? 'bg-[#c2e7ff] text-[#001d35]'
+            : 'bg-[#004a77] text-[#c2e7ff] active:bg-[#0b5c8e]';
+        }
+        if (val === 'BACK') {
+          return 'bg-[#2a313d] text-[#a8c7fa] active:bg-[#384152]';
+        }
+        return 'bg-[#202630] text-[#e3e7ee] active:bg-[#313a49]';
+      };
+
+      return (
+        <div
+          className="flex flex-col h-full bg-[#13171d] text-[#e3e7ee] pb-4 pt-10 font-sans select-none justify-between"
+          id="calculator_app_container"
+        >
+          {/* Rounded Material You Display Card */}
+          <div className="mx-1.5 rounded-b-[28px] bg-[#222934] px-5 pt-4 pb-5 flex-1 flex flex-col justify-end shadow-md mb-3">
+            <div className="flex items-center justify-between mb-auto text-[10px] font-semibold text-[#a8c7fa]/80 tracking-wide">
+              <span>Material Calc</span>
+              <span className="px-2 py-0.5 rounded-full bg-white/10 text-[8.5px] text-white/75">DEG</span>
+            </div>
+            <div className="text-right">
+              <p className="text-[#9aa7bc] text-base min-h-[22px] tracking-wide mb-1 truncate">
+                {calcEquation}
+              </p>
+              <h1 className="text-[46px] leading-none font-normal tracking-tight text-white truncate tabular-nums">
+                {calcDisplay}
+              </h1>
+            </div>
+          </div>
+
+          {/* Material You Pill Grid */}
+          <div className="grid grid-cols-4 gap-2 px-3 pb-1" id="calc_buttons_grid">
+            {androidRows.flat().map((btn) => (
+              <button
+                key={btn}
+                id={`calc_btn_${btn === '.' ? 'dot' : btn}`}
+                type="button"
+                onClick={() => handleCalcPress(btn)}
+                className={`h-[56px] rounded-[20px] flex items-center justify-center text-xl font-medium transition-all active:scale-95 active:rounded-[14px] cursor-pointer ${getAndroidBtnStyle(btn)}`}
+              >
+                {getBtnLabel(btn)}
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    // 10C. IPHONE CALCULATOR (Unchanged original look)
     const buttons = [
       ['AC', '+/-', '%', '/'],
       ['7', '8', '9', '*'],
@@ -10863,14 +11873,6 @@ export const AppScreens: React.FC<AppScreensProps> = ({
           : "bg-[#f1a33c] text-white active:bg-[#fbcb8b]";
       }
       return "bg-[#333333] text-white active:bg-[#737373]";
-    };
-
-    const getBtnLabel = (val: string) => {
-      switch (val) {
-        case '/': return '÷';
-        case '*': return '×';
-        default: return val;
-      }
     };
 
     return (
@@ -10943,6 +11945,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
     case 'clock': return renderClockApp();
     case 'shopit': return renderShopitApp();
     case 'storage': return renderStorageApp();
+    case 'files': return <FilesApp onClose={() => setActiveApp(null)} />;
     case 'vpn':
       return (
         <VPNApp 

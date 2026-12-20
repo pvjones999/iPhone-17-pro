@@ -4,6 +4,7 @@ import {
   DEFAULT_ANDROID_CAMERA_TYPE,
   DEFAULT_ANDROID_INTERFACE_TYPE,
   DEFAULT_ANDROID_PHONE_NAME,
+  PHONE_CHASSIS_COLOR_OPTIONS,
   getColorsForDeviceModel,
   getStorageOptionsForDeviceModel,
   isValidAndroidCameraType,
@@ -61,6 +62,7 @@ export interface ShopitProduct {
   androidCameraType?: AndroidCameraType;
   androidInterfaceType?: AndroidInterfaceType;
   androidBatteryMah?: number;
+  androidHasSideFingerprint?: boolean;
 }
 
 export interface ShopitPendingCheckoutTx {
@@ -122,11 +124,13 @@ function normalizeProduct(raw: Partial<ShopitProduct> & { id?: string }): Shopit
   const isUsableDevice = isDevice && deviceUsability === 'usable';
   const modelType: ShopitDeviceModelLabel =
     raw.deviceModelType === 'Android' ||
+    raw.deviceModelType === 'Samsung Z Fold 8' ||
     raw.deviceModelType === 'iPhone 16 Pro' ||
     raw.deviceModelType === 'iPhone 16 Plus' ||
     raw.deviceModelType === 'iPhone 16' ||
     raw.deviceModelType === 'iPhone 17 Air' ||
-    raw.deviceModelType === 'iPhone 17 Pro'
+    raw.deviceModelType === 'iPhone 17 Pro' ||
+    raw.deviceModelType === 'iPhone 18 Pro'
       ? raw.deviceModelType
       : 'Android';
   const allowedColors = getColorsForDeviceModel(modelType).map((c) => c.id);
@@ -160,6 +164,8 @@ function normalizeProduct(raw: Partial<ShopitProduct> & { id?: string }): Shopit
       ? Math.round(Number(raw.androidBatteryMah))
       : DEFAULT_ANDROID_BATTERY_MAH;
 
+  const androidHasSideFingerprint = Boolean(raw.androidHasSideFingerprint);
+
   return {
     id: raw.id || `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
     name: raw.name?.trim() || 'Unnamed Product',
@@ -189,6 +195,7 @@ function normalizeProduct(raw: Partial<ShopitProduct> & { id?: string }): Shopit
                       androidCameraType,
                       androidInterfaceType,
                       androidBatteryMah,
+                      androidHasSideFingerprint,
                     }
                   : {}),
               }
@@ -382,26 +389,12 @@ export function readProductImageFileAsDataUrl(file: File, maxDimension = 1200): 
 // =========================================================================
 
 export function formatChassisColorLabel(color?: PhoneChassisColor | string): string {
-  if (color === 'deserttitanium') return 'Desert Titanium';
-  if (color === 'naturaltitanium') return 'Natural Titanium';
-  if (color === 'whitetitanium') return 'White Titanium';
-  if (color === 'blacktitanium') return 'Black Titanium';
-  if (color === 'ultramarine') return 'Ultramarine';
-  if (color === 'teal') return 'Teal';
-  if (color === 'pink') return 'Pink';
-  if (color === 'white') return 'White';
-  if (color === 'black') return 'Black';
-  if (color === 'blue') return 'Blue';
-  if (color === 'steel') return 'Steel';
-  if (color === 'darkred') return 'Dark Red';
-  if (color === 'navyblue') return 'Navy Blue';
-  if (color === 'ash') return 'Ash';
-  if (color === 'skyblue') return 'Sky Blue';
-  if (color === 'silver') return 'Silver';
-  if (color === 'lightgold') return 'Light Gold';
-  if (color === 'cloudwhite') return 'Cloud White';
-  if (color === 'spaceblack') return 'Space Black';
-  return 'Orange';
+  if (!color) return 'Unknown';
+  const normalized = String(color).trim().toLowerCase();
+  const match = PHONE_CHASSIS_COLOR_OPTIONS.find((opt) => opt.id === normalized);
+  if (match) return match.label;
+  // Fallback for any unexpected string: capitalize cleanly instead of wrongly returning 'Orange'
+  return normalized.charAt(0).toUpperCase() + normalized.slice(1);
 }
 
 export const BASE_STORAGE_DEVICE_ID = 'base_device_tecno_pop_10';
@@ -453,6 +446,7 @@ export function ensureBaseDeviceInStorage(
     androidCameraType: 'cam6',
     androidInterfaceType: 'waterdrop',
     androidBatteryMah: 5000,
+    androidHasSideFingerprint: false,
     deviceColor: 'navyblue',
     deviceStorage: '64GB',
     quantity: 1,

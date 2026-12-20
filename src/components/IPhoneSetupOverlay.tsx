@@ -77,17 +77,36 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const isAndroidTarget = (() => {
+  const isSamsungTarget = (() => {
     if (mode.type === 'activate_select_apps' || mode.type === 'activate_loading') {
-      return mode.device.model === 'android';
+      return mode.device.model === 'samsungZFold8';
     }
     if (mode.type === 'setup_wizard' && mode.device) {
-      return mode.device.model === 'android';
+      return mode.device.model === 'samsungZFold8';
     }
-    return readDeviceModel() === 'android';
+    if (mode.type === 'switching_device') {
+      return /samsung|fold/i.test(mode.targetLabel);
+    }
+    return readDeviceModel() === 'samsungZFold8';
+  })();
+
+  const isAndroidTarget = (() => {
+    if (mode.type === 'activate_select_apps' || mode.type === 'activate_loading') {
+      return mode.device.model === 'android' || mode.device.model === 'samsungZFold8';
+    }
+    if (mode.type === 'setup_wizard' && mode.device) {
+      return mode.device.model === 'android' || mode.device.model === 'samsungZFold8';
+    }
+    if (mode.type === 'switching_device') {
+      if (/samsung|fold/i.test(mode.targetLabel)) return true;
+      if (/iphone/i.test(mode.targetLabel)) return false;
+    }
+    const cur = readDeviceModel();
+    return cur === 'android' || cur === 'samsungZFold8';
   })();
 
   const targetPhoneName = (() => {
+    if (isSamsungTarget) return 'Samsung Z Fold 8';
     if ((mode.type === 'activate_select_apps' || mode.type === 'activate_loading') && mode.device.model === 'android') {
       return mode.device.androidPhoneName?.trim() || readAndroidPhoneName();
     }
@@ -256,7 +275,8 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
   if (mode.type === 'activate_select_apps') {
     const colorLabel = formatChassisColorLabel(mode.device.color);
     const modelLabel = formatDeviceModelLabel(mode.device.model, mode.device.androidPhoneName);
-    const isAndroidActivate = mode.device.model === 'android';
+    const isAndroidActivate = mode.device.model === 'android' || mode.device.model === 'samsungZFold8';
+    const isSamsungActivate = mode.device.model === 'samsungZFold8';
     const toggleActivateItem = (id: string) => {
       setActivateKeptAppIds((prev) =>
         prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
@@ -291,7 +311,11 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
               </div>
               <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                  {isAndroidActivate ? 'New Android Device' : 'New Purchased Device'}
+                  {isSamsungActivate
+                    ? 'New Samsung Device'
+                    : isAndroidActivate
+                      ? 'New Android Device'
+                      : 'New Purchased Device'}
                 </p>
                 <h3 className="text-[13px] font-extrabold text-white truncate">
                   {modelLabel} · {colorLabel} · {mode.device.storage}
@@ -422,7 +446,16 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
 
     return (
       <div className="absolute inset-0 z-[95] bg-black text-white flex flex-col items-center justify-center px-8 select-none">
-        {isAndroidTarget ? (
+        {isSamsungTarget ? (
+          <div className="mb-8 flex flex-col items-center gap-3">
+            <span className="text-[22px] font-black tracking-[0.28em] uppercase text-white">
+              SAMSUNG
+            </span>
+            <span className="text-[10px] font-semibold tracking-[0.18em] uppercase text-zinc-400">
+              Galaxy Z Fold 8
+            </span>
+          </div>
+        ) : isAndroidTarget ? (
           <div className="mb-8 flex flex-col items-center gap-2">
             <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 flex items-center justify-center text-emerald-400 shadow-lg">
               <Smartphone className="w-8 h-8" />

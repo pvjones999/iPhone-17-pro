@@ -1,7 +1,9 @@
+import type { FileAttachmentMeta } from './lib/filesSession';
+
 export interface AppConfig {
   id: string;
   name: string;
-  iconType: 'facetime' | 'calendar' | 'photos' | 'camera' | 'mail' | 'notes' | 'reminders' | 'clock' | 'appletv' | 'podcasts' | 'appstore' | 'maps' | 'health' | 'skills' | 'wallet' | 'settings' | 'phone' | 'safari' | 'messages' | 'music' | 'monipay' | 'polynational' | 'shopit' | 'storage' | 'vpn' | 'ferizon' | 'shopwithscrip' | 'cardcosmic' | 'calculator' | 'lifestyle' | 'btcgo' | 'whatsapp' | 'polanco' | 'garage' | 'netflix' | 'x' | 'facebook';
+  iconType: 'facetime' | 'calendar' | 'photos' | 'camera' | 'mail' | 'notes' | 'reminders' | 'clock' | 'appletv' | 'podcasts' | 'appstore' | 'maps' | 'health' | 'skills' | 'wallet' | 'settings' | 'phone' | 'safari' | 'messages' | 'music' | 'monipay' | 'polynational' | 'shopit' | 'storage' | 'vpn' | 'ferizon' | 'shopwithscrip' | 'cardcosmic' | 'calculator' | 'lifestyle' | 'btcgo' | 'whatsapp' | 'polanco' | 'garage' | 'netflix' | 'x' | 'facebook' | 'files';
   color: string;
   isDock?: boolean;
 }
@@ -38,6 +40,7 @@ export interface MailMessageThreadItem {
   toEmail: string;
   body: string;
   time: string;
+  attachments?: FileAttachmentMeta[];
 }
 
 export interface PolancoAgreementPdfData {
@@ -82,6 +85,7 @@ export interface MailMessage {
   body: string;
   htmlBody?: string;
   attachment?: MailAttachment;
+  attachments?: FileAttachmentMeta[];
   time: string;
   read: boolean;
   isSent?: boolean;

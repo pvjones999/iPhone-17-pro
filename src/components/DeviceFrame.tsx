@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Plane, Play, Pause, Radio, Bell, BellOff, Lock, Check, Delete, Flashlight, Camera, Eye, Zap, RotateCw } from 'lucide-react';
+import { Plane, Play, Pause, Radio, Bell, BellOff, Lock, Check, Delete, Flashlight, Camera, Eye, Zap, RotateCw, Fingerprint } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Song } from '../types';
 import { ControlCenter } from './ControlCenter';
+import { AppLockPrompt } from './AppLockPrompt';
 import { IPhoneBackView } from './IPhoneBackView';
 import { getWallpaperStyle, isDarkWallpaper } from '../lib/wallpaper';
 import { useConnectivityState } from '../lib/connectivity';
@@ -368,6 +369,98 @@ const FRONT_SIDE_FINISH_STYLES: Record<
     actionAccentBar: 'bg-zinc-200/80',
     flipBtnClass: 'border-zinc-400/45 text-zinc-100',
     flipIconClass: 'text-zinc-300',
+  },
+  glacier: {
+    ringClass: 'ring-[2px] ring-[#abc3da]/90',
+    bezelBg:
+      'linear-gradient(90deg, rgba(171, 195, 218, 0.85) 0%, #374657 2.6%, #0b0e12 6.5%, #0b0e12 93.5%, #374657 97.4%, rgba(145, 170, 196, 0.82) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.88), inset 2px 0 3px rgba(235, 246, 255, 0.72), inset -2px 0 3px rgba(155, 180, 206, 0.55)',
+    leftBtnGradient: 'from-[#e5f0fa] via-[#a3bcd5] to-[#6a839c]',
+    leftBtnBorder: 'border-sky-200/60',
+    rightBtnGradient: 'from-[#e5f0fa] via-[#a3bcd5] to-[#6a839c]',
+    rightBtnBorder: 'border-sky-200/60',
+    actionBtnGradient: 'from-[#e5f0fa] via-[#a3bcd5] to-[#6a839c]',
+    actionBtnBorder: 'border-sky-200/60',
+    actionAccentBar: 'bg-sky-100/80',
+    flipBtnClass: 'border-sky-200/50 text-sky-100',
+    flipIconClass: 'text-sky-200',
+  },
+  burgundy: {
+    ringClass: 'ring-[2px] ring-[#783152]/90',
+    bezelBg:
+      'linear-gradient(90deg, rgba(120, 49, 82, 0.88) 0%, #2a101c 2.6%, #090407 6.5%, #090407 93.5%, #2a101c 97.4%, rgba(92, 34, 62, 0.85) 100%)',
+    bezelShadow:
+      '0 0 85px rgba(0,0,0,0.92), inset 2px 0 3px rgba(220, 146, 180, 0.45), inset -2px 0 3px rgba(120, 48, 82, 0.5)',
+    leftBtnGradient: 'from-[#a65479] via-[#632441] to-[#341020]',
+    leftBtnBorder: 'border-rose-300/45',
+    rightBtnGradient: 'from-[#a65479] via-[#632441] to-[#341020]',
+    rightBtnBorder: 'border-rose-300/45',
+    actionBtnGradient: 'from-[#a65479] via-[#632441] to-[#341020]',
+    actionBtnBorder: 'border-rose-300/45',
+    actionAccentBar: 'bg-rose-200/70',
+    flipBtnClass: 'border-rose-400/45 text-rose-100',
+    flipIconClass: 'text-rose-300',
+  },
+  lavender: {
+    ringClass: 'ring-[2px] ring-[#c4b8d6]/90',
+    bezelBg:
+      'linear-gradient(90deg, #d7cee4 0%, #5e556e 2.6%, #08080a 6.5%, #08080a 93.5%, #5e556e 97.4%, #c4b8d6 100%)',
+    bezelShadow: '0 0 70px rgba(0,0,0,0.8), inset 2px 0 3px rgba(255,255,255,0.65)',
+    leftBtnGradient: 'from-[#ece6f5] via-[#bfb2d3] to-[#8f80a8]',
+    leftBtnBorder: 'border-purple-200/60',
+    rightBtnGradient: 'from-[#ece6f5] via-[#bfb2d3] to-[#8f80a8]',
+    rightBtnBorder: 'border-purple-200/60',
+    actionBtnGradient: 'from-[#ece6f5] via-[#bfb2d3] to-[#8f80a8]',
+    actionBtnBorder: 'border-purple-200/60',
+    actionAccentBar: 'bg-purple-100/80',
+    flipBtnClass: 'border-purple-300/45 text-purple-100',
+    flipIconClass: 'text-purple-200',
+  },
+  graphite: {
+    ringClass: 'ring-[2px] ring-[#4b525d]/90',
+    bezelBg:
+      'linear-gradient(90deg, #525965 0%, #1d2026 2.6%, #060708 6.5%, #060708 93.5%, #1d2026 97.4%, #3d434d 100%)',
+    bezelShadow: '0 0 75px rgba(0,0,0,0.9), inset 2px 0 3px rgba(180,190,205,0.28)',
+    leftBtnGradient: 'from-[#68707d] via-[#414752] to-[#23272e]',
+    leftBtnBorder: 'border-slate-400/45',
+    rightBtnGradient: 'from-[#68707d] via-[#414752] to-[#23272e]',
+    rightBtnBorder: 'border-slate-400/45',
+    actionBtnGradient: 'from-[#68707d] via-[#414752] to-[#23272e]',
+    actionBtnBorder: 'border-slate-400/45',
+    actionAccentBar: 'bg-slate-300/65',
+    flipBtnClass: 'border-slate-400/45 text-slate-100',
+    flipIconClass: 'text-slate-300',
+  },
+  cream: {
+    ringClass: 'ring-[2px] ring-[#e5e2d9]/90',
+    bezelBg:
+      'linear-gradient(90deg, #fbfaf6 0%, #8d8a81 2.6%, #090909 6.5%, #090909 93.5%, #8d8a81 97.4%, #e5e2d9 100%)',
+    bezelShadow: '0 0 70px rgba(0,0,0,0.78), inset 2px 0 3px rgba(255,255,255,0.85)',
+    leftBtnGradient: 'from-[#ffffff] via-[#e6e3db] to-[#c4c0b6]',
+    leftBtnBorder: 'border-stone-200/70',
+    rightBtnGradient: 'from-[#ffffff] via-[#e6e3db] to-[#c4c0b6]',
+    rightBtnBorder: 'border-stone-200/70',
+    actionBtnGradient: 'from-[#ffffff] via-[#e6e3db] to-[#c4c0b6]',
+    actionBtnBorder: 'border-stone-200/70',
+    actionAccentBar: 'bg-white/90',
+    flipBtnClass: 'border-stone-300/55 text-stone-100',
+    flipIconClass: 'text-stone-200',
+  },
+  pistachio: {
+    ringClass: 'ring-[2px] ring-[#c1d1cd]/90',
+    bezelBg:
+      'linear-gradient(90deg, #d7e2df 0%, #5c6c68 2.6%, #080a09 6.5%, #080a09 93.5%, #5c6c68 97.4%, #b5c7c2 100%)',
+    bezelShadow: '0 0 70px rgba(0,0,0,0.8), inset 2px 0 3px rgba(242,250,248,0.68)',
+    leftBtnGradient: 'from-[#e7efed] via-[#bccbc7] to-[#8fa39e]',
+    leftBtnBorder: 'border-emerald-200/55',
+    rightBtnGradient: 'from-[#e7efed] via-[#bccbc7] to-[#8fa39e]',
+    rightBtnBorder: 'border-emerald-200/55',
+    actionBtnGradient: 'from-[#e7efed] via-[#bccbc7] to-[#8fa39e]',
+    actionBtnBorder: 'border-emerald-200/55',
+    actionAccentBar: 'bg-emerald-100/80',
+    flipBtnClass: 'border-emerald-200/50 text-emerald-100',
+    flipIconClass: 'text-emerald-200',
   },
 };
 
@@ -797,19 +890,58 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
   const wasInitiallyChargingRef = useRef(battery.isCharging);
   const [hasInteractedCharging, setHasInteractedCharging] = useState(false);
 
-  // Hardware Profile (Android / iPhone), Chassis Color & Action Button Config
+  // Hardware Profile (Android / Samsung Z Fold 8 / iPhone), Chassis Color & Action Button Config
   const {
     deviceModel,
     isAndroid,
+    isGenericAndroid,
+    isSamsungZFold8,
+    isIPhone18Pro,
     isIPhone17Pro,
+    foldUnfolded,
+    foldActiveScreen,
+    foldWallpaper1,
+    foldWallpaper2,
     actionButtonConfig,
     chassisColor,
     androidPhoneName,
     androidCameraType,
     androidInterfaceType,
+    androidHasSideFingerprint,
+    fingerprintEnabled,
+    hasFingerprintHardware,
   } = useHardwareState();
+  const [instantUnlockActive, setInstantUnlockActive] = useState(false);
+  const [lockedPendingAppId, setLockedPendingAppId] = useState<'settings' | 'calculator' | null>(null);
+  const fingerprintUnlockedThisPressRef = useRef(false);
   const isModernShell = deviceModel !== 'standard';
   const sideFinish = FRONT_SIDE_FINISH_STYLES[chassisColor] || FRONT_SIDE_FINISH_STYLES.orange;
+
+  // Dual-screen wallpaper resolution for Samsung Z Fold 8
+  const effectiveWallpaper = isSamsungZFold8
+    ? foldUnfolded || foldActiveScreen === 1
+      ? foldWallpaper1 || wallpaper
+      : foldWallpaper2 || wallpaper
+    : wallpaper;
+
+  // Smooth fold/unfold black-screen-emerge animation for Samsung Z Fold 8
+  const prevFoldStateRef = useRef(foldUnfolded);
+  const [foldBlackout, setFoldBlackout] = useState(false);
+  useEffect(() => {
+    if (!isSamsungZFold8) {
+      prevFoldStateRef.current = foldUnfolded;
+      setFoldBlackout(false);
+      return;
+    }
+    if (prevFoldStateRef.current !== foldUnfolded) {
+      prevFoldStateRef.current = foldUnfolded;
+      setFoldBlackout(true);
+      const t = setTimeout(() => {
+        setFoldBlackout(false);
+      }, 520);
+      return () => clearTimeout(t);
+    }
+  }, [foldUnfolded, isSamsungZFold8]);
   const [isFlashlightOn, setIsFlashlightOn] = useState<boolean>(
     () => localStorage.getItem(FLASHLIGHT_STORAGE_KEY) === 'true'
   );
@@ -1156,6 +1288,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
       const result = await captureScreenToJpegBlob(targetEl, {
         ignoreControlCenter: fromControlCenter,
         ignoreDynamicIsland: true,
+        ...(isIPhone18Pro ? { scale: 2, jpegQuality: 0.94 } : {}),
       });
       if (!result) return;
 
@@ -1349,6 +1482,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
         const freshConfig = readSecurityConfig();
         setSecurityConfig(freshConfig);
         pendingActionAppIdRef.current = config.appId;
+        setInstantUnlockActive(false);
         setScreenMode('locked');
 
         if (freshConfig.faceId) {
@@ -1371,6 +1505,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
     switch (config.action) {
       case 'screenshot': {
         if (screenModeRef.current === 'off') {
+          setInstantUnlockActive(false);
           setScreenMode('locked');
           setTimeout(() => {
             void executeScreenshot(false);
@@ -1382,6 +1517,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
       }
       case 'screen-record': {
         if (screenModeRef.current === 'off') {
+          setInstantUnlockActive(false);
           setScreenMode('locked');
         }
         if (isScreenRecordingRef.current) {
@@ -1465,11 +1601,19 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
     setIsControlCenterOpen(false);
     setIslandState('standard');
 
+    if (fingerprintUnlockedThisPressRef.current) {
+      fingerprintUnlockedThisPressRef.current = false;
+      return;
+    }
+
     if (screenMode === 'unlocked') {
       pendingActionAppIdRef.current = null;
+      setLockedPendingAppId(null);
+      setInstantUnlockActive(false);
       setScreenMode('off');
     } else if (screenMode === 'off') {
       pendingActionAppIdRef.current = null;
+      setLockedPendingAppId(null);
       const freshConfig = readSecurityConfig();
       setSecurityConfig(freshConfig);
       setEnteredPasscode('');
@@ -1477,9 +1621,12 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
       setShowEnteredAlpha(false);
       // If Passcode is active and Face ID is off, show Passcode keypad immediately on wake
       setShowPasscodeOnLock(!freshConfig.faceId && freshConfig.enabled);
+      setInstantUnlockActive(false);
       setScreenMode('locked');
     } else {
       pendingActionAppIdRef.current = null;
+      setLockedPendingAppId(null);
+      setInstantUnlockActive(false);
       setScreenMode('off');
     }
   };
@@ -1490,6 +1637,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
   const completeUnlockToHome = () => {
     clearFaceIdTimers();
     setShowPasscodeOnLock(false);
+    setLockedPendingAppId(null);
     setEnteredPasscode('');
     setPasscodeErrorMsg('');
     const pendingAppId = pendingActionAppIdRef.current;
@@ -1504,6 +1652,18 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
     }
     setScreenMode('unlocked');
     setIslandState('standard');
+  };
+
+  const handleInstantFingerprintUnlock = (e?: React.SyntheticEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    if (screenModeRef.current !== 'locked') return;
+    if (!hasFingerprintHardware || !fingerprintEnabled) return;
+    pendingActionAppIdRef.current = null;
+    setInstantUnlockActive(true);
+    completeUnlockToHome();
   };
 
   const startFaceIdScanAndUnlock = () => {
@@ -1618,10 +1778,18 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
         return { width: 280, height: 54, borderRadius: 26 };
       default:
         if (screenMode === 'locked') {
-          return { width: 124, height: 34, borderRadius: 22 };
+          return isIPhone18Pro
+            ? { width: 92, height: 25, borderRadius: 15 }
+            : { width: 124, height: 34, borderRadius: 22 };
         }
         if (activeDelivery || isPlaying) {
-          return { width: 134, height: 34, borderRadius: 22 };
+          return isIPhone18Pro
+            ? { width: 104, height: 25, borderRadius: 15 }
+            : { width: 134, height: 34, borderRadius: 22 };
+        }
+        // iPhone 18 Pro uses a noticeably smaller compact Dynamic Island, while enlarging to full iPhone 17 size on alerts/notifications
+        if (isIPhone18Pro) {
+          return { width: 82, height: 24, borderRadius: 14 };
         }
         // Compact Dynamic Island: ~0.2in longer, slightly fuller, dead-centered
         return { width: 116, height: 34, borderRadius: 22 };
@@ -1640,8 +1808,14 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
     <div id="physical_phone_bezel_wrapper" className="relative flex flex-col items-center justify-center pt-6 pb-24 px-5 bg-transparent select-none">
       {/* 3D Perspective Stage allowing smooth 180-degree hardware flip to inspect Back of iPhone */}
       <div
-        className={`relative shrink-0 transition-all duration-300 ${
-          isModernShell ? 'w-[413px] h-[872px]' : 'w-[390px] h-[844px]'
+        className={`relative shrink-0 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isSamsungZFold8
+            ? foldUnfolded
+              ? 'w-[760px] h-[836px]'
+              : 'w-[404px] h-[860px]'
+            : isModernShell
+              ? 'w-[413px] h-[872px]'
+              : 'w-[390px] h-[844px]'
         }`}
         style={use3DFlipStage ? { perspective: 1800 } : undefined}
       >
@@ -1750,7 +1924,18 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
           <button
             id="hardware_power_btn"
             type="button"
-            onPointerDown={() => {
+            onPointerDown={(e) => {
+              if (
+                screenMode === 'locked' &&
+                isGenericAndroid &&
+                androidHasSideFingerprint &&
+                fingerprintEnabled
+              ) {
+                fingerprintUnlockedThisPressRef.current = true;
+                handleInstantFingerprintUnlock(e);
+                return;
+              }
+              fingerprintUnlockedThisPressRef.current = false;
               isPowerHeldRef.current = true;
               if (isMuteHeldRef.current && screenMode !== 'off') {
                 comboTriggeredRef.current = true;
@@ -1767,18 +1952,37 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
               isPowerHeldRef.current = false;
             }}
             onClick={handlePowerButtonPress}
-            aria-label="Power Button"
+            aria-label={
+              screenMode === 'locked' &&
+              isGenericAndroid &&
+              androidHasSideFingerprint &&
+              fingerprintEnabled
+                ? 'Side Fingerprint Sensor (Touch to Unlock Instantly)'
+                : 'Power Button'
+            }
             title={
-              isScreenRecording
-                ? 'Press to Stop Screen Recording & Turn Screen Off'
-                : screenMode === 'off'
-                  ? 'Wake to Lock Screen'
-                  : 'Turn Screen Off (or press with Mute for Screenshot)'
+              screenMode === 'locked' &&
+              isGenericAndroid &&
+              androidHasSideFingerprint &&
+              fingerprintEnabled
+                ? 'Touch Side Fingerprint Sensor to Unlock Instantly'
+                : isScreenRecording
+                  ? 'Press to Stop Screen Recording & Turn Screen Off'
+                  : screenMode === 'off'
+                    ? 'Wake to Lock Screen'
+                    : 'Turn Screen Off (or press with Mute for Screenshot)'
             }
             className="group relative flex items-center justify-start py-1 pr-3 pl-0 -mr-3 cursor-pointer focus:outline-none"
           >
             <span
-              className={`w-[6px] rounded-r-[4px] border-y border-r ${sideFinish.rightBtnBorder} bg-gradient-to-l ${sideFinish.rightBtnGradient} shadow-[2px_0_6px_rgba(0,0,0,0.75)] transition-transform duration-100 group-active:-translate-x-[1.5px] ${
+              className={`w-[6px] rounded-r-[4px] border-y border-r transition-transform duration-100 group-active:-translate-x-[1.5px] ${
+                screenMode === 'locked' &&
+                isGenericAndroid &&
+                androidHasSideFingerprint &&
+                fingerprintEnabled
+                  ? 'border-emerald-300 bg-gradient-to-l from-emerald-300 via-emerald-500 to-teal-700 shadow-[0_0_14px_rgba(52,211,153,0.9),2px_0_8px_rgba(0,0,0,0.65)]'
+                  : `${sideFinish.rightBtnBorder} bg-gradient-to-l ${sideFinish.rightBtnGradient} shadow-[2px_0_6px_rgba(0,0,0,0.75)]`
+              } ${
                 isModernShell ? 'h-[76px]' : 'h-[80px]'
               }`}
             />
@@ -1800,19 +2004,29 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
           )}
         </div>
 
-        {/* Main Bezel Body — outer edges subtly reflect the phone back color on the sides (Android uses big outer bezels) */}
+        {/* Main Bezel Body — outer edges subtly reflect the phone back color on the sides (Android uses big bezels, Z Fold 8 uses squared thin bezels, 18 Pro is more curved) */}
         <div
           id="iphone17_bezel"
-          className={`relative transition-all duration-300 flex flex-col overflow-hidden ${sideFinish.ringClass} ${
-            isAndroid
-              ? 'w-[413px] h-[872px] rounded-[46px] px-[10px] pt-[16px] pb-[20px]'
-              : isModernShell
-                ? 'w-[413px] h-[872px] rounded-[62px] p-[5px]'
-                : 'w-[390px] h-[844px] rounded-[60px] p-[5px]'
+          className={`relative transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] flex flex-col overflow-hidden ${sideFinish.ringClass} ${
+            isSamsungZFold8
+              ? foldUnfolded
+                ? 'w-[760px] h-[836px] rounded-[16px] p-[3px]'
+                : 'w-[404px] h-[860px] rounded-[16px] p-[3px]'
+              : isIPhone18Pro
+                ? 'w-[413px] h-[872px] rounded-[70px] p-[5px]'
+                : isGenericAndroid
+                  ? 'w-[413px] h-[872px] rounded-[46px] px-[10px] pt-[16px] pb-[20px]'
+                  : isModernShell
+                    ? 'w-[413px] h-[872px] rounded-[62px] p-[5px]'
+                    : 'w-[390px] h-[844px] rounded-[60px] p-[5px]'
           }`}
           style={{
             boxSizing: 'border-box',
-            background: isAndroid ? '#060709' : sideFinish.bezelBg,
+            background: isSamsungZFold8
+              ? '#050608'
+              : isGenericAndroid
+                ? '#060709'
+                : sideFinish.bezelBg,
             boxShadow: sideFinish.bezelShadow,
           }}
         >
@@ -1821,15 +2035,68 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
             ref={screenContainerRef}
             id="iphone17_screen"
             className={`relative w-full h-full overflow-hidden flex flex-col select-none ${
-              isAndroid ? 'rounded-[34px]' : isModernShell ? 'rounded-[57px]' : 'rounded-[55px]'
+              isSamsungZFold8
+                ? 'rounded-[12px]'
+                : isIPhone18Pro
+                  ? 'rounded-[65px]'
+                  : isGenericAndroid
+                    ? 'rounded-[34px]'
+                    : isModernShell
+                      ? 'rounded-[57px]'
+                      : 'rounded-[55px]'
             }`}
             style={{
-              ...getWallpaperStyle(wallpaper),
+              ...getWallpaperStyle(effectiveWallpaper),
               transition: 'background 0.5s ease-in-out',
             }}
           >
-            {/* Android Front Camera Cutout (Waterdrop V-Notch OR Center Punch-Hole) */}
-            {isAndroid && (
+            {/* Samsung Z Fold 8 Fold/Unfold Black-Screen-Emerge Animation Overlay */}
+            <AnimatePresence>
+              {isSamsungZFold8 && foldBlackout && (
+                <motion.div
+                  key="zfold-blackout"
+                  initial={{ opacity: 0.96 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+                  className="pointer-events-none absolute inset-0 z-[220] bg-black flex items-center justify-center"
+                >
+                  <div className="w-[1px] h-full bg-white/15" />
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Samsung Z Fold 8 Center Hinge Crease when Unfolded */}
+            {isSamsungZFold8 && foldUnfolded && (
+              <div
+                id="zfold_center_hinge_crease"
+                className="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 w-[3px] z-[118]"
+                style={{
+                  background:
+                    'linear-gradient(90deg, rgba(0,0,0,0.22) 0%, rgba(255,255,255,0.08) 50%, rgba(0,0,0,0.22) 100%)',
+                }}
+              />
+            )}
+
+            {/* Samsung Z Fold 8 Front Punch-Hole Camera (Screen 1 folded OR right half unfolded; Screen 2 has NO front camera) */}
+            {isSamsungZFold8 && (foldUnfolded || foldActiveScreen === 1) && (
+              <div
+                id="zfold_punchhole_cutout"
+                className={`pointer-events-none absolute top-[12px] z-[125] w-[14px] h-[14px] rounded-full bg-[#040507] border border-white/10 flex items-center justify-center shadow-[0_2px_6px_rgba(0,0,0,0.75)] ${
+                  foldUnfolded ? 'left-[72%] -translate-x-1/2' : 'left-1/2 -translate-x-1/2'
+                }`}
+              >
+                <div
+                  className="w-[7px] h-[7px] rounded-full flex items-center justify-center"
+                  style={{ background: 'radial-gradient(circle at 38% 35%, #253d73 0%, #090e1c 65%, #020305 100%)' }}
+                >
+                  <div className="w-[2px] h-[2px] rounded-full bg-sky-300/45 -translate-x-[0.5px] -translate-y-[0.5px]" />
+                </div>
+              </div>
+            )}
+
+            {/* Android Front Camera Cutout (Waterdrop V-Notch OR Center Punch-Hole — generic Android only) */}
+            {isGenericAndroid && (
               androidInterfaceType === 'punchhole' ? (
                 <div
                   id="android_punchhole_cutout"
@@ -1862,7 +2129,7 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
               <div
                 id="homescreen_wallpaper_layer"
                 className="absolute inset-0 z-0 pointer-events-none"
-                style={getWallpaperStyle(wallpaper)}
+                style={getWallpaperStyle(effectiveWallpaper)}
               />
             )}
 
@@ -2075,9 +2342,15 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                   setIsPlaying={setIsPlaying}
                   onLaunchApp={(appId) => {
                     if (screenMode === 'locked') {
+                      if (appId === 'settings' || appId === 'calculator') {
+                        setIsControlCenterOpen(false);
+                        setLockedPendingAppId(appId);
+                        return;
+                      }
                       const fresh = readSecurityConfig();
                       if (fresh.enabled && !fresh.faceId) {
                         setIsControlCenterOpen(false);
+                        pendingActionAppIdRef.current = appId;
                         setShowPasscodeOnLock(true);
                         return;
                       }
@@ -2650,7 +2923,8 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
               </div>
             )}
 
-            {/* Lock Screen Overlay (slides up smoothly on unlock) */}
+            {/* Lock Screen Overlay (instant zero-animation unmount on fingerprint unlock) */}
+            {instantUnlockActive ? null : (
             <AnimatePresence>
               {screenMode === 'locked' && (
                 <motion.div
@@ -2665,6 +2939,23 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                 >
                   {/* Measured contrast scrim for Lock Screen legibility over any wallpaper */}
                   <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-black/25 to-black/50 pointer-events-none" />
+
+                  {/* Right-edge Side Fingerprint quick-touch indicator for Android */}
+                  {isGenericAndroid && androidHasSideFingerprint && fingerprintEnabled && (
+                    <button
+                      id="android_side_fingerprint_unlock_btn"
+                      type="button"
+                      onPointerDown={handleInstantFingerprintUnlock}
+                      onClick={handleInstantFingerprintUnlock}
+                      aria-label="Touch side fingerprint sensor to unlock instantly"
+                      title="Touch side fingerprint to unlock instantly"
+                      className={`absolute right-0 z-30 flex items-center gap-1 pl-2 pr-1 py-2.5 rounded-l-xl bg-emerald-500/25 hover:bg-emerald-500/40 backdrop-blur-md border-y border-l border-emerald-300/60 text-emerald-100 shadow-[0_0_16px_rgba(52,211,153,0.45)] cursor-pointer select-none ${
+                        isModernShell ? 'top-[168px]' : 'top-[200px]'
+                      }`}
+                    >
+                      <Fingerprint className="w-4 h-4 text-emerald-200" />
+                    </button>
+                  )}
 
                   {showPasscodeOnLock && (securityConfig.enabled || !securityConfig.faceId) ? (
                     <div
@@ -2844,6 +3135,19 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                       {/* Footer action to return to Lock Clock / Face ID if Face ID enabled */}
                       <div className="w-full flex items-center justify-between px-3 pt-2">
                         <span className="text-xs font-medium text-white/50">Emergency</span>
+                        {isSamsungZFold8 && fingerprintEnabled && (
+                          <button
+                            id="zfold_passcode_fingerprint_unlock_btn"
+                            type="button"
+                            onPointerDown={handleInstantFingerprintUnlock}
+                            onClick={handleInstantFingerprintUnlock}
+                            aria-label="Touch fingerprint sensor to unlock instantly"
+                            title="Touch to unlock instantly"
+                            className="w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-sky-300/80 shadow-[0_0_16px_rgba(56,189,248,0.5)] flex items-center justify-center text-sky-100 cursor-pointer select-none touch-none"
+                          >
+                            <Fingerprint className="w-5 h-5" />
+                          </button>
+                        )}
                         {securityConfig.faceId ? (
                           <button
                             id="lock_back_to_faceid_btn"
@@ -3044,7 +3348,21 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                       </div>
 
                       {/* Bottom Lock Screen Actions */}
-                      <div className="relative z-10 flex flex-col items-center gap-5 shrink-0">
+                      <div className="relative z-10 flex flex-col items-center gap-4 shrink-0">
+                        {isSamsungZFold8 && fingerprintEnabled && (
+                          <button
+                            id="zfold_fingerprint_unlock_btn"
+                            type="button"
+                            onPointerDown={handleInstantFingerprintUnlock}
+                            onClick={handleInstantFingerprintUnlock}
+                            aria-label="Touch fingerprint sensor to unlock instantly"
+                            title="Touch to unlock instantly"
+                            className="w-16 h-16 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border-2 border-sky-300/80 shadow-[0_0_24px_rgba(56,189,248,0.55),inset_0_0_12px_rgba(255,255,255,0.2)] flex items-center justify-center text-white cursor-pointer select-none touch-none"
+                          >
+                            <Fingerprint className="w-8 h-8 text-sky-100 drop-shadow-[0_0_8px_rgba(125,211,252,0.85)]" />
+                          </button>
+                        )}
+
                         {securityConfig.enabled && (
                           <button
                             id="lock_open_passcode_btn"
@@ -3077,15 +3395,19 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                             className="flex flex-col items-center gap-1.5 cursor-pointer group"
                           >
                             <span className="text-[11px] font-medium text-white/80 group-hover:text-white transition">
-                              {isAndroid
-                                ? androidFaceScanning
-                                  ? 'Unlocking...'
-                                  : securityConfig.faceId
-                                    ? 'Tap Face Unlock icon above to unlock'
-                                    : 'Tap to unlock'
-                                : securityConfig.faceId
-                                  ? 'Tap padlock to unlock with Face ID'
-                                  : 'Tap to unlock'}
+                              {isSamsungZFold8 && fingerprintEnabled
+                                ? 'Touch fingerprint to unlock'
+                                : isGenericAndroid && androidHasSideFingerprint && fingerprintEnabled
+                                  ? 'Touch side sensor to unlock'
+                                  : isAndroid
+                                    ? androidFaceScanning
+                                      ? 'Unlocking...'
+                                      : securityConfig.faceId
+                                        ? 'Tap Face Unlock icon above to unlock'
+                                        : 'Tap to unlock'
+                                    : securityConfig.faceId
+                                      ? 'Tap padlock to unlock with Face ID'
+                                      : 'Tap to unlock'}
                             </span>
                             <div className="w-32 h-1.5 bg-white/90 rounded-full shadow" />
                           </button>
@@ -3104,6 +3426,22 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
                 </motion.div>
               )}
             </AnimatePresence>
+            )}
+
+            {/* Lock Screen Passcode Gate for Settings & Calculator (returns to Lock Screen on cancel) */}
+            <AppLockPrompt
+              appId={screenMode === 'locked' ? lockedPendingAppId : null}
+              onSuccess={(unlockedAppId) => {
+                setLockedPendingAppId(null);
+                setInstantUnlockActive(true);
+                setScreenMode('unlocked');
+                setIslandState('standard');
+                if (onLaunchApp) onLaunchApp(unlockedAppId);
+              }}
+              onCancel={() => {
+                setLockedPendingAppId(null);
+              }}
+            />
 
             {/* White Flash Overlay for Screenshot */}
             <AnimatePresence>
@@ -3265,12 +3603,13 @@ export const DeviceFrame: React.FC<DeviceFrameProps> = ({
             }}
           >
             <IPhoneBackView
-              isIPhone17Pro={isIPhone17Pro}
+              isIPhone17Pro={isIPhone17Pro || isIPhone18Pro}
               deviceModel={deviceModel}
               chassisColor={chassisColor}
               isFlashlightOn={isFlashlightOn}
               androidPhoneName={androidPhoneName}
               androidCameraType={androidCameraType}
+              isUnfolded={isSamsungZFold8 && foldUnfolded}
               onFlipToFront={() => {
                 setUse3DFlipStage(true);
                 setIsShowingBack(false);

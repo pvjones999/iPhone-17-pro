@@ -37,6 +37,7 @@ import {
   PHONE_CHASSIS_COLOR_UPDATED_EVENT,
   PhoneChassisColor,
   formatDefaultDeviceName,
+  formatDeviceModelLabel,
   getColorsForDeviceModel,
   isDeviceNameCustomized,
   isValidAndroidCameraType,
@@ -47,11 +48,13 @@ import {
   readPhoneChassisColor,
   setAndroidBatteryMah,
   setAndroidCameraType,
+  setAndroidHasSideFingerprint,
   setAndroidInterfaceType,
   setAndroidPhoneName,
   setDeviceModel,
   setDeviceName,
   setDeviceStorage,
+  setFingerprintEnabled,
   setPhoneChassisColor,
   toDeviceModel,
 } from './hardware';
@@ -1045,6 +1048,7 @@ export interface ActivateNewDeviceHardwareConfig {
   androidCameraType?: AndroidCameraType;
   androidInterfaceType?: AndroidInterfaceType;
   androidBatteryMah?: number;
+  androidHasSideFingerprint?: boolean;
 }
 
 function mergePhysicalDevicesIntoStorage(
@@ -1136,7 +1140,7 @@ export async function completeICloudSetupAndActivate(params: {
 
   const now = Date.now();
   const targetModel: DeviceModel = params.newDeviceHardware?.model ?? readDeviceModel();
-  const isAndroidDevice = targetModel === 'android';
+  const isAndroidDevice = targetModel === 'android' || targetModel === 'samsungZFold8';
   const cleanMailEmail =
     params.mailEmail.trim() ||
     (isAndroidDevice ? 'user@gmail.com' : 'user@icloud.com');
@@ -1193,7 +1197,12 @@ export async function completeICloudSetupAndActivate(params: {
           ? hw.androidBatteryMah
           : DEFAULT_ANDROID_BATTERY_MAH
       );
+      setAndroidHasSideFingerprint(Boolean(hw.androidHasSideFingerprint));
+    } else {
+      setAndroidHasSideFingerprint(false);
     }
+    // New phone starts with fingerprint manually unset so the user activates it in Settings
+    setFingerprintEnabled(false);
 
     // Always force a fresh, distinct wallpaper for a newly activated phone
     const freshWallpaper =
@@ -1233,16 +1242,21 @@ export async function completeICloudSetupAndActivate(params: {
       const nextPhoneName =
         params.newDeviceHardware.androidPhoneName?.trim() || readAndroidPhoneName();
       setDeviceName(nextPhoneName, false);
+    } else if (params.newDeviceHardware.model === 'samsungZFold8') {
+      setDeviceName('Samsung Z Fold 8', false);
     } else {
       const { firstName } = splitFullName(newProfile.icloudName || newProfile.mailName);
       setDeviceName(formatDefaultDeviceName(firstName, params.newDeviceHardware.model), false);
     }
   }
 
-  // Seed welcome email appropriate for platform (always sanitize out Apple welcome emails on Android)
-  const activePhoneLabel = isAndroidDevice
-    ? params.newDeviceHardware?.androidPhoneName?.trim() || readAndroidPhoneName()
-    : 'iPhone';
+  // Seed welcome email appropriate for platform (always sanitize out Apple welcome emails on Android/Samsung)
+  const activePhoneLabel =
+    targetModel === 'samsungZFold8'
+      ? 'Samsung Z Fold 8'
+      : targetModel === 'android'
+        ? params.newDeviceHardware?.androidPhoneName?.trim() || readAndroidPhoneName()
+        : formatDeviceModelLabel(targetModel);
   const existingMailsRaw = localStorage.getItem('ios_mails');
   if (isAndroidDevice) {
     let parsedMails: any[] = [];
@@ -1342,30 +1356,37 @@ export async function switchToActivatedStorageDevice(
   setPhoneChassisColor(nextColor);
   setDeviceStorage(nextStorage);
 
-  if (nextModel === 'android') {
+  if (nextModel === 'android' || nextModel === 'samsungZFold8') {
     const nextPhoneName =
-      typeof targetItem.androidPhoneName === 'string' && targetItem.androidPhoneName.trim()
-        ? targetItem.androidPhoneName.trim()
-        : DEFAULT_ANDROID_PHONE_NAME;
-    setAndroidPhoneName(nextPhoneName);
-    setAndroidCameraType(
-      isValidAndroidCameraType(targetItem.androidCameraType)
-        ? targetItem.androidCameraType
-        : DEFAULT_ANDROID_CAMERA_TYPE
-    );
-    setAndroidInterfaceType(
-      isValidAndroidInterfaceType(targetItem.androidInterfaceType)
-        ? targetItem.androidInterfaceType
-        : DEFAULT_ANDROID_INTERFACE_TYPE
-    );
-    setAndroidBatteryMah(
-      targetItem.androidBatteryMah && Number(targetItem.androidBatteryMah) >= 1000
-        ? Number(targetItem.androidBatteryMah)
-        : DEFAULT_ANDROID_BATTERY_MAH
-    );
+      nextModel === 'samsungZFold8'
+        ? 'Samsung Z Fold 8'
+        : typeof targetItem.androidPhoneName === 'string' && targetItem.androidPhoneName.trim()
+          ? targetItem.androidPhoneName.trim()
+          : DEFAULT_ANDROID_PHONE_NAME;
+    if (nextModel === 'android') {
+      setAndroidPhoneName(nextPhoneName);
+      setAndroidCameraType(
+        isValidAndroidCameraType(targetItem.androidCameraType)
+          ? targetItem.androidCameraType
+          : DEFAULT_ANDROID_CAMERA_TYPE
+      );
+      setAndroidInterfaceType(
+        isValidAndroidInterfaceType(targetItem.androidInterfaceType)
+          ? targetItem.androidInterfaceType
+          : DEFAULT_ANDROID_INTERFACE_TYPE
+      );
+      setAndroidBatteryMah(
+        targetItem.androidBatteryMah && Number(targetItem.androidBatteryMah) >= 1000
+          ? Number(targetItem.androidBatteryMah)
+          : DEFAULT_ANDROID_BATTERY_MAH
+      );
+      setAndroidHasSideFingerprint(Boolean(targetItem.androidHasSideFingerprint));
+    } else {
+      setAndroidHasSideFingerprint(false);
+    }
     setDeviceName(nextPhoneName, false);
 
-    // Strip any Apple welcome mails and ensure Welcome to Gmail exists on Android
+    // Strip any Apple welcome mails and ensure Welcome to Gmail exists on Android/Samsung
     try {
       const rawMails = localStorage.getItem('ios_mails');
       const parsedMails = rawMails ? JSON.parse(rawMails) : [];

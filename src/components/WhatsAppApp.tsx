@@ -34,7 +34,16 @@ import {
   Pencil,
   AlertTriangle,
   Layers,
+  Paperclip,
+  FileText,
 } from 'lucide-react';
+import { useHardwareState } from '../lib/hardware';
+import {
+  FileAttachmentMeta,
+  registerSessionFile,
+  openFileInFilesApp,
+  formatFileSize,
+} from '../lib/filesSession';
 import { saveWAMedia, getWAMediaUrl, deleteWAMedia } from '../lib/whatsappMediaDb';
 import { getHeavyItem, setHeavyItem } from '../lib/db';
 import { pushSystemNotification } from '../lib/notifications';
@@ -142,6 +151,7 @@ export interface WAMessage {
   statusReply?: WAStatusReplyMeta;
   isEdited?: boolean;
   toolAttachment?: ToolsChatAttachment;
+  fileAttachment?: FileAttachmentMeta;
 }
 
 export interface WAProfile {
@@ -1097,6 +1107,8 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
   const contactLongPressTriggeredRef = useRef<boolean>(false);
 
   const userPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const userFileInputRef = useRef<HTMLInputElement | null>(null);
+  const { canShareRealFiles } = useHardwareState();
   const spoofPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const menuSpoofPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
@@ -1823,6 +1835,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
         senderName?: string;
         senderAvatarMediaId?: string;
         toolAttachment?: ToolsChatAttachment;
+        fileAttachment?: FileAttachmentMeta;
       },
       options?: { markAsUnread?: boolean }
     ) => {
@@ -1848,6 +1861,7 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
         replyTo: payload.replyTo || undefined,
         ...(payload.statusReply ? { statusReply: payload.statusReply } : {}),
         ...(payload.toolAttachment ? { toolAttachment: payload.toolAttachment } : {}),
+        ...(payload.fileAttachment ? { fileAttachment: payload.fileAttachment } : {}),
       };
 
       setMessagesMap((prev) => ({
@@ -3273,7 +3287,32 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
                             />
                           )}
 
-                          {msg.type === 'text' && !msg.toolAttachment && !matchedSite && (
+                          {msg.fileAttachment && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openFileInFilesApp(msg.fileAttachment!);
+                              }}
+                              className={`mb-1 w-full min-w-[180px] p-2 rounded-xl border flex items-center gap-2 text-left transition cursor-pointer ${
+                                darkText
+                                  ? 'bg-black/5 hover:bg-black/10 border-black/10 text-zinc-900'
+                                  : 'bg-white/10 hover:bg-white/20 border-white/15 text-white'
+                              }`}
+                            >
+                              <div className="w-8 h-8 rounded-lg bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0">
+                                <FileText className="w-4 h-4" />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[11px] font-bold truncate">{msg.fileAttachment.name}</p>
+                                <p className={`text-[9px] ${darkText ? 'text-zinc-500' : 'text-zinc-300'}`}>
+                                  {formatFileSize(msg.fileAttachment.sizeBytes)} · Open in Files
+                                </p>
+                              </div>
+                            </button>
+                          )}
+
+                          {msg.type === 'text' && !msg.toolAttachment && !matchedSite && !msg.fileAttachment && (
                             <p className="text-[13px] leading-[1.35] whitespace-pre-wrap break-words pr-1">
                               {msg.text}
                             </p>
@@ -4236,6 +4275,38 @@ export const WhatsAppApp: React.FC<WhatsAppAppProps> = ({ systemTime, onTriggerN
                     }
                     className="flex-1 bg-transparent text-xs focus:outline-none placeholder:text-zinc-400"
                   />
+                  {canShareRealFiles && (
+                    <>
+                      <input
+                        ref={userFileInputRef}
+                        type="file"
+                        multiple
+                        className="hidden"
+                        onChange={async (e) => {
+                          const files = Array.from(e.target.files || []) as File[];
+                          if (files.length === 0 || !activeContact) return;
+                          e.target.value = '';
+                          for (const f of files) {
+                            const { meta } = await registerSessionFile(f, 'whatsapp');
+                            appendMessage(activeContact.id, 'user', {
+                              type: 'text',
+                              text: meta.name,
+                              fileAttachment: meta,
+                            });
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => userFileInputRef.current?.click()}
+                        className="text-zinc-400 hover:text-emerald-500 shrink-0 cursor-pointer"
+                        aria-label="Attach File"
+                        title="Send file from device"
+                      >
+                        <Paperclip className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={() => userPhotoInputRef.current?.click()}

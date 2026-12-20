@@ -79,6 +79,8 @@ export function playCameraShutterSound(volumePercent = 80): void {
 export interface CaptureScreenshotOptions {
   ignoreControlCenter?: boolean;
   ignoreDynamicIsland?: boolean;
+  scale?: number;
+  jpegQuality?: number;
 }
 
 function shouldIncludeCaptureNode(
@@ -653,6 +655,11 @@ export async function captureScreenToJpegBlob(
 
   const ignoreControlCenter = Boolean(options?.ignoreControlCenter);
   const ignoreDynamicIsland = options?.ignoreDynamicIsland ?? true;
+  const captureScale = options?.scale && options.scale > 0 ? options.scale : 1;
+  const jpegQuality =
+    options?.jpegQuality && options.jpegQuality > 0 && options.jpegQuality <= 1
+      ? options.jpegQuality
+      : 0.82;
   let capturedCanvas: HTMLCanvasElement | null = null;
   let prepared: PreparedCaptureViewport | null = null;
 
@@ -671,11 +678,11 @@ export async function captureScreenToJpegBlob(
     let outWidth = width;
     let outHeight = height;
 
-    // Pass 1 (Primary): html2canvas-pro at scale: 1
+    // Pass 1 (Primary): html2canvas-pro at configured scale (default 1, 2 for iPhone 18 Pro)
     try {
       capturedCanvas = await withCaptureTimeout(
         html2canvas(element, {
-          scale: 1,
+          scale: captureScale,
           logging: false,
           removeContainer: true,
           useCORS: true,
@@ -731,7 +738,7 @@ export async function captureScreenToJpegBlob(
       if (capturedCanvas.width > 0 && capturedCanvas.height > 0) {
         outWidth = capturedCanvas.width;
         outHeight = capturedCanvas.height;
-        blob = await canvasToCompressedJpegBlob(capturedCanvas, 0.82);
+        blob = await canvasToCompressedJpegBlob(capturedCanvas, jpegQuality);
       }
     } catch {
       // Fall through to Pass 2
@@ -749,7 +756,7 @@ export async function captureScreenToJpegBlob(
             buildModernScreenshotOptions(
               width,
               height,
-              1,
+              captureScale,
               false,
               ignoreControlCenter,
               prepared.records,
@@ -761,7 +768,7 @@ export async function captureScreenToJpegBlob(
         if (capturedCanvas.width > 0 && capturedCanvas.height > 0) {
           outWidth = capturedCanvas.width;
           outHeight = capturedCanvas.height;
-          blob = await canvasToCompressedJpegBlob(capturedCanvas, 0.82);
+          blob = await canvasToCompressedJpegBlob(capturedCanvas, jpegQuality);
         }
       } catch {
         // Fall through to Pass 3
@@ -779,7 +786,7 @@ export async function captureScreenToJpegBlob(
           buildModernScreenshotOptions(
             width,
             height,
-            1,
+            captureScale,
             true,
             ignoreControlCenter,
             prepared.records,
@@ -790,7 +797,7 @@ export async function captureScreenToJpegBlob(
       );
       outWidth = capturedCanvas.width || width;
       outHeight = capturedCanvas.height || height;
-      blob = await canvasToCompressedJpegBlob(capturedCanvas, 0.82);
+      blob = await canvasToCompressedJpegBlob(capturedCanvas, jpegQuality);
       releaseCanvasMemory(capturedCanvas);
       capturedCanvas = null;
     }

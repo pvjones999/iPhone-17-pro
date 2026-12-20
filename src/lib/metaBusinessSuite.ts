@@ -1,4 +1,5 @@
 import { getSimulatedTime } from './time';
+import type { FileAttachmentMeta } from './filesSession';
 import { ToolsChatAttachment } from './toolsCom';
 import {
   FB_MESSENGER_KEY,
@@ -93,6 +94,7 @@ export interface MetaInboxMessage {
   text: string;
   mediaKeys?: string[];
   toolAttachment?: ToolsChatAttachment;
+  fileAttachment?: FileAttachmentMeta;
   timestamp: number;
   edited?: boolean;
 }
@@ -633,6 +635,7 @@ function syncMetaInboxThreadsToMessenger(metaThreads: MetaInboxThread[]): void {
         text: m.text,
         ...(m.mediaKeys && m.mediaKeys.length > 0 ? { mediaKeys: m.mediaKeys } : {}),
         ...(m.toolAttachment ? { toolAttachment: m.toolAttachment } : {}),
+        ...(m.fileAttachment ? { fileAttachment: m.fileAttachment } : {}),
         timestamp: m.timestamp,
         timeLabel: new Date(m.timestamp).toLocaleTimeString([], {
           hour: 'numeric',
@@ -708,14 +711,15 @@ export function addMetaInboxMessage(
   sender: 'lead' | 'page',
   text: string,
   mediaKeys?: string[],
-  toolAttachment?: ToolsChatAttachment
+  toolAttachment?: ToolsChatAttachment,
+  fileAttachment?: FileAttachmentMeta
 ): MetaInboxMessage | null {
   const clean = text.trim();
   const validMedia =
     Array.isArray(mediaKeys) && mediaKeys.length > 0
       ? mediaKeys.filter((k) => typeof k === 'string' && k.length > 0)
       : undefined;
-  if (!clean && !validMedia && !toolAttachment) return null;
+  if (!clean && !validMedia && !toolAttachment && !fileAttachment) return null;
   const nowSim = getSimulatedTime();
   const msg: MetaInboxMessage = {
     id: `mmsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -723,6 +727,7 @@ export function addMetaInboxMessage(
     text: clean,
     ...(validMedia ? { mediaKeys: validMedia } : {}),
     ...(toolAttachment ? { toolAttachment } : {}),
+    ...(fileAttachment ? { fileAttachment } : {}),
     timestamp: nowSim,
   };
   const next = readAllMetaInboxThreads().map((t) =>

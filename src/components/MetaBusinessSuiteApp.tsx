@@ -37,7 +37,15 @@ import {
   UserPlus,
   BarChart3,
   Bot,
+  Paperclip,
+  FileText,
 } from 'lucide-react';
+import { useHardwareState } from '../lib/hardware';
+import {
+  registerSessionFile,
+  openFileInFilesApp,
+  formatFileSize,
+} from '../lib/filesSession';
 import {
   FacebookAccount,
   FacebookPage,
@@ -295,6 +303,8 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
   >([]);
   const [isSendingChatMedia, setIsSendingChatMedia] = useState(false);
   const chatPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const chatFileInputRef = useRef<HTMLInputElement | null>(null);
+  const { canShareRealFiles } = useHardwareState();
   const [spoofMode, setSpoofMode] = useState(false);
   const [spoofSender, setSpoofSender] = useState<'page' | 'lead'>('lead');
   const [activeMsgActionId, setActiveMsgActionId] = useState<string | null>(null);
@@ -2026,6 +2036,26 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
                       timeLabel={timeLabel}
                     />
                   </div>
+                ) : m.fileAttachment ? (
+                  <button
+                    type="button"
+                    onClick={() => openFileInFilesApp(m.fileAttachment!)}
+                    className={`max-w-[82%] p-2.5 rounded-2xl border flex items-center gap-2 text-left shadow-xs cursor-pointer transition ${
+                      isPage
+                        ? 'bg-[#1877F2] text-white border-[#1877F2] rounded-br-sm hover:bg-[#166FE5]'
+                        : 'bg-white text-slate-900 border-slate-200 rounded-bl-sm hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${isPage ? 'bg-white/20 text-white' : 'bg-sky-500/15 text-sky-600'}`}>
+                      <FileText className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] font-bold truncate">{m.fileAttachment.name}</p>
+                      <p className={`text-[9px] ${isPage ? 'text-white/80' : 'text-slate-500'}`}>
+                        {formatFileSize(m.fileAttachment.sizeBytes)} · Open in Files
+                      </p>
+                    </div>
+                  </button>
                 ) : (
                   <div
                     role="button"
@@ -2194,6 +2224,36 @@ export const MetaBusinessSuiteApp: React.FC<MetaBusinessSuiteAppProps> = ({
               onChange={handleChatPhotoSelect}
               className="hidden"
             />
+            {canShareRealFiles && (
+              <>
+                <input
+                  ref={chatFileInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={async (e) => {
+                    const files = Array.from(e.target.files || []) as File[];
+                    if (files.length === 0 || !selectedThread) return;
+                    const sender: 'lead' | 'page' = spoofMode ? spoofSender : 'page';
+                    e.target.value = '';
+                    for (const f of files) {
+                      const { meta } = await registerSessionFile(f, 'meta');
+                      addMetaInboxMessage(selectedThread.id, sender, meta.name, undefined, undefined, meta);
+                    }
+                    reloadSuiteData();
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => chatFileInputRef.current?.click()}
+                  className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-[#1877F2] flex items-center justify-center shrink-0 cursor-pointer"
+                  aria-label="Attach files"
+                  title="Send file from device"
+                >
+                  <Paperclip className="w-4 h-4" />
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => chatPhotoInputRef.current?.click()}

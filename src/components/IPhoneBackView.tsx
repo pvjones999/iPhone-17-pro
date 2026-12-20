@@ -15,6 +15,7 @@ interface IPhoneBackViewProps {
   isFlashlightOn?: boolean;
   androidPhoneName?: string;
   androidCameraType?: AndroidCameraType;
+  isUnfolded?: boolean;
   onFlipToFront?: () => void;
 }
 
@@ -755,6 +756,154 @@ const BACK_COLOR_PALETTES: Record<PhoneChassisColor, BackColorPalette> = {
     appleLogoStops: ['#e5e7eb', '#d1d5db', '#9ca3af'],
     appleLogoStroke: 'rgba(255,255,255,0.28)',
   },
+  glacier: {
+    btnLeftBg: 'linear-gradient(90deg, #ddeaf6 0%, #9ab4ce 55%, #657e98 100%)',
+    btnRightBg: 'linear-gradient(270deg, #ddeaf6 0%, #9ab4ce 55%, #657e98 100%)',
+    frameBg:
+      'linear-gradient(90deg, #748da7 0%, #d4e3f1 3.2%, #bfd2e5 7.5%, #a8c0d8 24%, #9bb5cf 52%, #8faac5 82%, #829cb8 93%, #c9dbec 97.2%, #68819b 100%)',
+    frameShadow:
+      '0 28px 80px rgba(0,0,0,0.85), inset 0 3px 5px rgba(240, 248, 255, 0.85), inset 0 -4px 8px rgba(58, 82, 108, 0.55), inset 2px 0 4px rgba(235, 245, 255, 0.58), inset -2px 0 5px rgba(58, 82, 108, 0.48)',
+    topSheenBg:
+      'linear-gradient(180deg, rgba(242, 249, 255, 0.48) 0%, rgba(205, 224, 244, 0.08) 55%, rgba(205,224,244,0) 100%)',
+    bottomSheenBg:
+      'linear-gradient(0deg, rgba(64, 88, 114, 0.34) 0%, rgba(84, 108, 134, 0.05) 60%, rgba(84,108,134,0) 100%)',
+    antennaLeftBg: 'linear-gradient(90deg, rgba(84, 108, 134, 0.6) 0%, rgba(114, 138, 164, 0.38) 100%)',
+    antennaRightBg: 'linear-gradient(270deg, rgba(78, 102, 128, 0.64) 0%, rgba(110, 134, 160, 0.38) 100%)',
+    plateauBg: 'linear-gradient(142deg, #c6d8ea 0%, #abc2da 44%, #95aec9 80%, #87a0bc 100%)',
+    plateauShadow:
+      '2px 5px 14px rgba(42, 64, 88, 0.25), 5px 10px 24px rgba(36, 56, 78, 0.14), inset 1.5px 2px 4px rgba(242, 249, 255, 0.7), inset -1.5px -2px 4px rgba(64, 86, 110, 0.24)',
+    lensRingBg: 'linear-gradient(138deg, #ecf4fc 0%, #b3cae0 26%, #88a3be 58%, #5b738d 85%, #44596f 100%)',
+    lensRingShadow:
+      '3px 6px 12px rgba(28, 46, 66, 0.42), 6px 10px 20px rgba(28, 46, 66, 0.2), inset 1.5px 1.5px 2px rgba(248, 252, 255, 0.85), inset -1.5px -1.5px 2.5px rgba(46, 64, 84, 0.5)',
+    flashOuterRingShadow: 'inset 0 1.5px 3px rgba(56, 78, 102, 0.3), inset 0 -1px 2px rgba(240, 248, 255, 0.55)',
+    micBevelBg: 'linear-gradient(135deg, rgba(48, 68, 92, 0.55) 0%, rgba(232, 243, 252, 0.76) 100%)',
+    micHoleBg: '#0c1622',
+    micHoleShadow: 'inset 0 0.8px 1.2px rgba(0,0,0,0.95)',
+    glassPanelBg: 'linear-gradient(172deg, #c1d5e8 0%, #a9c1d9 48%, #98b2cb 100%)',
+    glassPanelShadow: 'inset 0 1.5px 2px rgba(240, 248, 255, 0.48), inset 0 -1.5px 2px rgba(68, 92, 116, 0.22), 0 0 0 1px rgba(80, 104, 128, 0.22)',
+    glassGrainBg: 'radial-gradient(circle at 50% 35%, rgba(235, 245, 255, 0.16) 0%, rgba(235,245,255,0) 68%)',
+    appleLogoStops: ['#d9e6f2', '#c3d4e6', '#a4bad0'],
+    appleLogoStroke: 'rgba(255,255,255,0.34)',
+  },
+  burgundy: {
+    btnLeftBg: 'linear-gradient(90deg, #a65479 0%, #632441 55%, #371022 100%)',
+    btnRightBg: 'linear-gradient(270deg, #a65479 0%, #632441 55%, #371022 100%)',
+    frameBg:
+      'linear-gradient(90deg, #3c1226 0%, #99496e 3.2%, #7c3153 7.5%, #652341 24%, #5c1e3a 52%, #501932 82%, #44132a 93%, #8e4064 97.2%, #310d1e 100%)',
+    frameShadow:
+      '0 28px 80px rgba(0,0,0,0.9), inset 0 3px 5px rgba(235, 180, 206, 0.45), inset 0 -4px 8px rgba(30, 6, 18, 0.8), inset 2px 0 4px rgba(220, 160, 190, 0.35), inset -2px 0 5px rgba(26, 4, 15, 0.72)',
+    topSheenBg: 'linear-gradient(180deg, rgba(240, 186, 212, 0.25) 0%, rgba(160, 82, 118, 0.05) 55%, rgba(0,0,0,0) 100%)',
+    bottomSheenBg: 'linear-gradient(0deg, rgba(28, 5, 16, 0.55) 0%, rgba(0,0,0,0) 60%)',
+    antennaLeftBg: 'linear-gradient(90deg, rgba(36, 8, 22, 0.8) 0%, rgba(72, 24, 46, 0.5) 100%)',
+    antennaRightBg: 'linear-gradient(270deg, rgba(32, 6, 18, 0.82) 0%, rgba(68, 20, 42, 0.5) 100%)',
+    plateauBg: 'linear-gradient(142deg, #742c4c 0%, #5b1e39 44%, #48152c 80%, #3d1024 100%)',
+    plateauShadow:
+      '2px 5px 14px rgba(20, 3, 10, 0.5), 5px 10px 24px rgba(15, 2, 8, 0.32), inset 1.5px 2px 4px rgba(225, 156, 188, 0.26), inset -1.5px -2px 4px rgba(28, 4, 14, 0.55)',
+    lensRingBg: 'linear-gradient(138deg, #b8678b 0%, #7d3354 28%, #541b35 58%, #340e1f 86%, #230815 100%)',
+    lensRingShadow:
+      '3px 6px 12px rgba(14, 2, 8, 0.65), 6px 10px 20px rgba(14, 2, 8, 0.35), inset 1.5px 1.5px 2px rgba(235, 175, 202, 0.38), inset -1.5px -1.5px 2.5px rgba(22, 4, 12, 0.72)',
+    flashOuterRingShadow: 'inset 0 1.5px 3px rgba(22, 4, 12, 0.55), inset 0 -1px 2px rgba(220, 158, 186, 0.22)',
+    micBevelBg: 'linear-gradient(135deg, rgba(20, 4, 12, 0.7) 0%, rgba(180, 102, 138, 0.42) 100%)',
+    micHoleBg: '#0c0307',
+    micHoleShadow: 'inset 0 0.8px 1.2px rgba(0,0,0,0.95)',
+    glassPanelBg: 'linear-gradient(172deg, #642240 0%, #521a33 48%, #441329 100%)',
+    glassPanelShadow: 'inset 0 1.5px 2px rgba(225, 156, 188, 0.16), inset 0 -1.5px 2px rgba(22, 4, 12, 0.48), 0 0 0 1px rgba(38, 8, 22, 0.55)',
+    glassGrainBg: 'radial-gradient(circle at 50% 35%, rgba(215, 135, 172, 0.1) 0%, rgba(0,0,0,0) 68%)',
+    appleLogoStops: ['#47132b', '#3a0e22', '#2d0a1a'],
+    appleLogoStroke: 'rgba(225, 156, 188, 0.18)',
+  },
+  lavender: {
+    btnLeftBg: 'linear-gradient(90deg, #e5deef 0%, #bfb2d3 55%, #9586ad 100%)',
+    btnRightBg: 'linear-gradient(270deg, #e5deef 0%, #bfb2d3 55%, #9586ad 100%)',
+    frameBg: 'linear-gradient(145deg, #d7cee4 0%, #c6bad7 50%, #b5a7c8 100%)',
+    frameShadow: '0 26px 70px rgba(0,0,0,0.75), inset 0 1px 2px rgba(255,255,255,0.75), inset 0 -2px 5px rgba(96,82,118,0.28)',
+    topSheenBg: 'linear-gradient(180deg, rgba(255,255,255,0.35) 0%, rgba(255,255,255,0) 100%)',
+    bottomSheenBg: 'linear-gradient(0deg, rgba(110,96,134,0.2) 0%, rgba(0,0,0,0) 100%)',
+    antennaLeftBg: 'rgba(130, 118, 150, 0.45)',
+    antennaRightBg: 'rgba(130, 118, 150, 0.45)',
+    plateauBg: 'linear-gradient(145deg, #d5cce2 0%, #bdb1cf 100%)',
+    plateauShadow: '0 4px 12px rgba(72, 60, 92, 0.25), inset 0 1px 2px rgba(255,255,255,0.65)',
+    lensRingBg: 'linear-gradient(145deg, #ece6f5 0%, #b7aacb 100%)',
+    lensRingShadow: '0 2px 6px rgba(0,0,0,0.28)',
+    flashOuterRingShadow: 'inset 0 1px 2px rgba(0,0,0,0.25)',
+    micBevelBg: 'rgba(110,96,134,0.45)',
+    micHoleBg: '#1b1624',
+    micHoleShadow: 'inset 0 1px 2px rgba(0,0,0,0.8)',
+    glassPanelBg: 'linear-gradient(172deg, #d6cde3 0%, #c6bad7 50%, #b7a9cb 100%)',
+    glassPanelShadow: 'inset 0 1px 2px rgba(255,255,255,0.45)',
+    glassGrainBg: 'none',
+    appleLogoStops: ['#a495ba', '#8f7fa6', '#7a6a91'],
+    appleLogoStroke: 'rgba(255,255,255,0.25)',
+  },
+  graphite: {
+    btnLeftBg: 'linear-gradient(90deg, #68707d 0%, #414752 55%, #23272e 100%)',
+    btnRightBg: 'linear-gradient(270deg, #68707d 0%, #414752 55%, #23272e 100%)',
+    frameBg: 'linear-gradient(145deg, #4b525d 0%, #3d434d 50%, #2f343c 100%)',
+    frameShadow: '0 26px 70px rgba(0,0,0,0.85), inset 0 1px 2px rgba(255,255,255,0.2), inset 0 -2px 5px rgba(0,0,0,0.6)',
+    topSheenBg: 'linear-gradient(180deg, rgba(255,255,255,0.12) 0%, rgba(255,255,255,0) 100%)',
+    bottomSheenBg: 'linear-gradient(0deg, rgba(0,0,0,0.3) 0%, rgba(0,0,0,0) 100%)',
+    antennaLeftBg: 'rgba(25, 28, 34, 0.7)',
+    antennaRightBg: 'rgba(25, 28, 34, 0.7)',
+    plateauBg: 'linear-gradient(145deg, #525965 0%, #393f48 100%)',
+    plateauShadow: '0 4px 12px rgba(0,0,0,0.45), inset 0 1px 2px rgba(255,255,255,0.18)',
+    lensRingBg: 'linear-gradient(145deg, #6b7380 0%, #2a2f37 100%)',
+    lensRingShadow: '0 2px 6px rgba(0,0,0,0.45)',
+    flashOuterRingShadow: 'inset 0 1px 2px rgba(0,0,0,0.45)',
+    micBevelBg: 'rgba(20,24,30,0.65)',
+    micHoleBg: '#0b0d10',
+    micHoleShadow: 'inset 0 1px 2px rgba(0,0,0,0.9)',
+    glassPanelBg: 'linear-gradient(172deg, #4b525d 0%, #3e444e 50%, #323740 100%)',
+    glassPanelShadow: 'inset 0 1px 2px rgba(255,255,255,0.1)',
+    glassGrainBg: 'none',
+    appleLogoStops: ['#666e7b', '#525965', '#3e444f'],
+    appleLogoStroke: 'rgba(255,255,255,0.12)',
+  },
+  cream: {
+    btnLeftBg: 'linear-gradient(90deg, #ffffff 0%, #e8e5de 55%, #cbc7be 100%)',
+    btnRightBg: 'linear-gradient(270deg, #ffffff 0%, #e8e5de 55%, #cbc7be 100%)',
+    frameBg: 'linear-gradient(145deg, #fdfcf9 0%, #f4f2ec 50%, #e7e4dc 100%)',
+    frameShadow: '0 26px 70px rgba(0,0,0,0.7), inset 0 1px 2px rgba(255,255,255,0.95), inset 0 -2px 5px rgba(150,145,134,0.22)',
+    topSheenBg: 'linear-gradient(180deg, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0) 100%)',
+    bottomSheenBg: 'linear-gradient(0deg, rgba(160,154,142,0.16) 0%, rgba(0,0,0,0) 100%)',
+    antennaLeftBg: 'rgba(182, 178, 168, 0.5)',
+    antennaRightBg: 'rgba(182, 178, 168, 0.5)',
+    plateauBg: 'linear-gradient(145deg, #fcfbf8 0%, #e9e6de 100%)',
+    plateauShadow: '0 4px 12px rgba(105, 100, 90, 0.2), inset 0 1px 2px rgba(255,255,255,0.85)',
+    lensRingBg: 'linear-gradient(145deg, #ffffff 0%, #d4d0c7 100%)',
+    lensRingShadow: '0 2px 6px rgba(0,0,0,0.2)',
+    flashOuterRingShadow: 'inset 0 1px 2px rgba(0,0,0,0.18)',
+    micBevelBg: 'rgba(165,160,150,0.4)',
+    micHoleBg: '#272522',
+    micHoleShadow: 'inset 0 1px 2px rgba(0,0,0,0.75)',
+    glassPanelBg: 'linear-gradient(172deg, #faf9f5 0%, #f1efe8 50%, #e6e3db 100%)',
+    glassPanelShadow: 'inset 0 1px 2px rgba(255,255,255,0.6)',
+    glassGrainBg: 'none',
+    appleLogoStops: ['#ccc8be', '#b8b3a8', '#a39e92'],
+    appleLogoStroke: 'rgba(255,255,255,0.4)',
+  },
+  pistachio: {
+    btnLeftBg: 'linear-gradient(90deg, #e7efed 0%, #bccbc7 55%, #8fa39e 100%)',
+    btnRightBg: 'linear-gradient(270deg, #e7efed 0%, #bccbc7 55%, #8fa39e 100%)',
+    frameBg: 'linear-gradient(145deg, #d7e2df 0%, #c4d2ce 50%, #b1c2be 100%)',
+    frameShadow: '0 26px 70px rgba(0,0,0,0.75), inset 0 1px 2px rgba(255,255,255,0.78), inset 0 -2px 5px rgba(82,102,97,0.25)',
+    topSheenBg: 'linear-gradient(180deg, rgba(255,255,255,0.38) 0%, rgba(255,255,255,0) 100%)',
+    bottomSheenBg: 'linear-gradient(0deg, rgba(96,118,112,0.2) 0%, rgba(0,0,0,0) 100%)',
+    antennaLeftBg: 'rgba(122, 142, 136, 0.45)',
+    antennaRightBg: 'rgba(122, 142, 136, 0.45)',
+    plateauBg: 'linear-gradient(145deg, #dce6e3 0%, #bdccc8 100%)',
+    plateauShadow: '0 4px 12px rgba(58, 78, 72, 0.22), inset 0 1px 2px rgba(255,255,255,0.68)',
+    lensRingBg: 'linear-gradient(145deg, #eef4f2 0%, #b4c5c0 100%)',
+    lensRingShadow: '0 2px 6px rgba(0,0,0,0.24)',
+    flashOuterRingShadow: 'inset 0 1px 2px rgba(0,0,0,0.22)',
+    micBevelBg: 'rgba(100,120,114,0.45)',
+    micHoleBg: '#161e1c',
+    micHoleShadow: 'inset 0 1px 2px rgba(0,0,0,0.8)',
+    glassPanelBg: 'linear-gradient(172deg, #d7e2df 0%, #c6d4d0 50%, #b4c5c0 100%)',
+    glassPanelShadow: 'inset 0 1px 2px rgba(255,255,255,0.48)',
+    glassGrainBg: 'none',
+    appleLogoStops: ['#a4b8b2', '#8fa49e', '#7a908a'],
+    appleLogoStroke: 'rgba(255,255,255,0.28)',
+  },
 };
 
 const CameraLens: React.FC<{
@@ -891,8 +1040,11 @@ export const IPhoneBackView: React.FC<IPhoneBackViewProps> = ({
   isFlashlightOn = false,
   androidPhoneName = DEFAULT_ANDROID_PHONE_NAME,
   androidCameraType = DEFAULT_ANDROID_CAMERA_TYPE,
+  isUnfolded = false,
   onFlipToFront,
 }) => {
+  const isSamsungFold = deviceModel === 'samsungZFold8';
+  const is18Pro = deviceModel === 'iPhone18Pro';
   const isAndroid = deviceModel === 'android';
   const isAir = deviceModel === 'iPhone17Air';
   const is16Pro = deviceModel === 'iPhone16Pro';
@@ -909,16 +1061,28 @@ export const IPhoneBackView: React.FC<IPhoneBackViewProps> = ({
     chassisColor === 'silver' ||
     chassisColor === 'cloudwhite' ||
     chassisColor === 'lightgold' ||
-    chassisColor === 'ash';
+    chassisColor === 'ash' ||
+    chassisColor === 'cream' ||
+    chassisColor === 'lavender' ||
+    chassisColor === 'pistachio' ||
+    chassisColor === 'glacier';
+
+  const cornerClass = isSamsungFold
+    ? 'rounded-[16px]'
+    : is18Pro
+      ? 'rounded-[70px]'
+      : isAndroid
+        ? 'rounded-[46px]'
+        : isModernShell
+          ? 'rounded-[62px]'
+          : 'rounded-[60px]';
 
   return (
     <div
       id="iphone17_back_chassis"
       data-device-model={deviceModel}
       data-chassis-color={chassisColor}
-      className={`relative w-full h-full select-none overflow-visible ${
-        isAndroid ? 'rounded-[46px]' : isModernShell ? 'rounded-[62px]' : 'rounded-[60px]'
-      }`}
+      className={`relative w-full h-full select-none overflow-visible ${cornerClass}`}
     >
       {/* Left Side Hardware Button (Power / Side Button mirrored on rear view) */}
       <div
@@ -931,7 +1095,7 @@ export const IPhoneBackView: React.FC<IPhoneBackViewProps> = ({
 
       {/* Right Side Hardware Buttons (Action only on iPhone + Volume Up + Volume Down mirrored on rear view) */}
       <div className="absolute -right-[4px] top-[19.5%] flex flex-col gap-3 pointer-events-none">
-        {!isAndroid && (
+        {!isAndroid && !isSamsungFold && (
           <div
             className="w-[4.5px] h-[30px] rounded-r-[3px]"
             style={{
@@ -956,17 +1120,115 @@ export const IPhoneBackView: React.FC<IPhoneBackViewProps> = ({
         />
       </div>
 
-      {/* Main Anodized Titanium / Aluminum / Android Unibody Frame */}
+      {/* Main Anodized Titanium / Aluminum / Android / Samsung Unibody Frame */}
       <div
-        className={`relative w-full h-full overflow-hidden ${
-          isAndroid ? 'rounded-[46px]' : isModernShell ? 'rounded-[62px]' : 'rounded-[60px]'
-        }`}
+        className={`relative w-full h-full overflow-hidden ${cornerClass}`}
         style={{
           background: palette.frameBg,
           boxShadow: palette.frameShadow,
         }}
       >
-        {isAndroid ? (
+        {isSamsungFold ? (
+          /* ============================================================
+             SAMSUNG Z FOLD 8 REAR CHASSIS:
+             - Squared book-style frame with vertical hinge seam
+             - Vertical dual-camera pill module + LED flash underneath
+             - When unfolded, left half is the clean hinge side & right half holds the camera
+             ============================================================ */
+          <div
+            className="relative w-full h-full cursor-pointer"
+            onClick={onFlipToFront}
+            title="Tap to flip back to screen"
+          >
+            {/* Subtle satin top sheen */}
+            <div className="absolute inset-0 pointer-events-none" style={{ background: palette.topSheenBg }} />
+
+            {/* Unfolded Center Hinge Spine */}
+            {isUnfolded && (
+              <div
+                className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[10px] pointer-events-none"
+                style={{
+                  background:
+                    chassisColor === 'graphite'
+                      ? 'linear-gradient(90deg, rgba(0,0,0,0.45) 0%, rgba(120,130,145,0.28) 50%, rgba(0,0,0,0.45) 100%)'
+                      : 'linear-gradient(90deg, rgba(0,0,0,0.22) 0%, rgba(255,255,255,0.48) 50%, rgba(0,0,0,0.22) 100%)',
+                }}
+              />
+            )}
+
+            {/* Vertical Dual Camera Pill + LED Flash */}
+            <div
+              className={`absolute top-[40px] ${
+                isUnfolded ? 'left-[54%]' : 'left-[36px]'
+              } w-[76px] py-[14px] px-[10px] rounded-[38px] flex flex-col items-center gap-[12px]`}
+              style={{
+                background: palette.plateauBg,
+                boxShadow: palette.plateauShadow,
+              }}
+            >
+              {[0, 1].map((lensIdx) => (
+                <div
+                  key={lensIdx}
+                  className="w-[54px] h-[54px] rounded-full flex items-center justify-center relative"
+                  style={{
+                    background: 'radial-gradient(circle at 38% 35%, #2a2e38 0%, #0d0f14 68%, #040507 100%)',
+                    boxShadow: 'inset 0 1px 3px rgba(255,255,255,0.18), 0 3px 8px rgba(0,0,0,0.45)',
+                    border: '2.5px solid rgba(18,20,26,0.9)',
+                  }}
+                >
+                  <div
+                    className="w-[26px] h-[26px] rounded-full flex items-center justify-center"
+                    style={{
+                      background: 'radial-gradient(circle at 35% 35%, #1d2d52 0%, #080d1a 70%, #020305 100%)',
+                    }}
+                  >
+                    <div className="w-[6px] h-[6px] rounded-full bg-sky-200/40 -translate-x-[3px] -translate-y-[3px]" />
+                  </div>
+                </div>
+              ))}
+              {/* Flash */}
+              <div
+                className="w-[20px] h-[20px] rounded-full mt-[2px] flex items-center justify-center transition-all"
+                style={{
+                  background: isFlashlightOn
+                    ? 'radial-gradient(circle, #ffffff 0%, #fff4c2 65%, #f5c842 100%)'
+                    : 'radial-gradient(circle at 35% 35%, #fffef5 0%, #e7dec1 65%, #c2b695 100%)',
+                  boxShadow: isFlashlightOn
+                    ? '0 0 26px 10px rgba(255,244,190,0.9), 0 0 60px 24px rgba(255,230,140,0.55)'
+                    : palette.flashOuterRingShadow,
+                }}
+              />
+            </div>
+
+            {/* Subtle Folded Left Hinge Rail */}
+            {!isUnfolded && (
+              <div
+                className="absolute inset-y-0 left-0 w-[10px] pointer-events-none"
+                style={{
+                  background:
+                    chassisColor === 'graphite'
+                      ? 'linear-gradient(90deg, #1b1e24 0%, #3d434d 100%)'
+                      : 'linear-gradient(90deg, rgba(0,0,0,0.18) 0%, rgba(255,255,255,0.22) 100%)',
+                }}
+              />
+            )}
+
+            {/* Subtle Samsung wordmark */}
+            <div
+              className={`absolute bottom-[56px] ${
+                isUnfolded ? 'left-[75%] -translate-x-1/2' : 'inset-x-0 flex justify-center'
+              } pointer-events-none`}
+            >
+              <span
+                className={`text-[12px] font-black tracking-[0.28em] uppercase ${
+                  isLightBack ? 'text-zinc-500/75' : 'text-white/55'
+                }`}
+              >
+                SAMSUNG
+              </span>
+            </div>
+          </div>
+        ) : isAndroid ? (
           /* ============================================================
              ANDROID REAR CHASSIS:
              - Custom Color Matte / Satin Back Panel

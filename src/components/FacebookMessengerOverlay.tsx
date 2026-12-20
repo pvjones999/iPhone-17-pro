@@ -13,7 +13,15 @@ import {
   MessageCircle,
   Image as ImageIcon,
   Plus,
+  Paperclip,
+  FileText,
 } from 'lucide-react';
+import { useHardwareState } from '../lib/hardware';
+import {
+  registerSessionFile,
+  openFileInFilesApp,
+  formatFileSize,
+} from '../lib/filesSession';
 import {
   FB_STATE_EVENT,
   FacebookAccount,
@@ -184,6 +192,8 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
   }, []);
 
   const userPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const userFileInputRef = useRef<HTMLInputElement | null>(null);
+  const { canShareRealFiles } = useHardwareState();
   const spoofPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const spoofEndRef = useRef<HTMLDivElement | null>(null);
@@ -488,6 +498,28 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
                       durationSec={msg.toolAttachment.durationSec}
                       timeLabel={msg.timeLabel}
                     />
+                  ) : msg.fileAttachment ? (
+                    <button
+                      type="button"
+                      onClick={() => openFileInFilesApp(msg.fileAttachment!)}
+                      className={`p-2.5 rounded-2xl border flex items-center gap-2 text-left cursor-pointer transition ${
+                        isUser
+                          ? 'bg-[#0084FF] text-white border-[#0084FF] rounded-br-md hover:bg-[#0073E6]'
+                          : isDark
+                            ? 'bg-[#303030] text-[#E4E6EB] border-[#3E4042] rounded-bl-md hover:bg-[#3A3B3C]'
+                            : 'bg-[#E4E6EB] text-[#050505] border-slate-200 rounded-bl-md hover:bg-slate-200'
+                      }`}
+                    >
+                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${isUser ? 'bg-white/20 text-white' : 'bg-sky-500/20 text-sky-500'}`}>
+                        <FileText className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[11px] font-bold truncate">{msg.fileAttachment.name}</p>
+                        <p className={`text-[9px] ${isUser ? 'text-white/80' : isDark ? 'text-zinc-400' : 'text-slate-500'}`}>
+                          {formatFileSize(msg.fileAttachment.sizeBytes)} · Open in Files
+                        </p>
+                      </div>
+                    </button>
                   ) : (
                     <>
                       {hasMedia && (
@@ -617,6 +649,48 @@ export const FacebookMessengerOverlay: React.FC<FacebookMessengerOverlayProps> =
           >
             Spoof
           </button>
+          {canShareRealFiles && (
+            <>
+              <input
+                ref={userFileInputRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={async (e) => {
+                  const files = Array.from(e.target.files || []) as File[];
+                  if (files.length === 0 || !activeThread) return;
+                  e.target.value = '';
+                  for (const f of files) {
+                    const { meta } = await registerSessionFile(f, 'messenger');
+                    appendMessengerMessage(
+                      account.id,
+                      {
+                        peerId: activeThread.peerId,
+                        peerName: activeThread.peerName,
+                        peerAvatarUrl: activeThread.peerAvatarUrl,
+                        peerAvatarBg: activeThread.peerAvatarBg,
+                        peerVerified: activeThread.peerVerified,
+                        peerSubtitle: activeThread.peerSubtitle,
+                      },
+                      'user',
+                      meta.name,
+                      { fileAttachment: meta }
+                    );
+                  }
+                  reloadThreads();
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => userFileInputRef.current?.click()}
+                className="w-9 h-9 rounded-full flex items-center justify-center text-[#0084FF] hover:bg-[#0084FF]/10 shrink-0 cursor-pointer"
+                aria-label="Attach files"
+                title="Send file from device"
+              >
+                <Paperclip className="w-5 h-5" />
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => userPhotoInputRef.current?.click()}

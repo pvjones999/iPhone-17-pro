@@ -80,6 +80,22 @@ export const DEVICE_BATTERY_SPECS: Record<DeviceModel, DeviceBatterySpec> = {
     normalDrainMs: 6 * 60_000,
     saverDrainMs: 7 * 60_000,
   },
+  iPhone18Pro: {
+    capacityMah: 5200,
+    capacityLabel: '5,200 mAh',
+    normalDrainMinutes: 7,
+    saverDrainMinutes: 8,
+    normalDrainMs: 7 * 60_000,
+    saverDrainMs: 8 * 60_000,
+  },
+  samsungZFold8: {
+    capacityMah: 4800,
+    capacityLabel: '4,800 mAh',
+    normalDrainMinutes: 5,
+    saverDrainMinutes: 6,
+    normalDrainMs: 5 * 60_000,
+    saverDrainMs: 6 * 60_000,
+  },
   standard: {
     capacityMah: 3561,
     capacityLabel: '3,561 mAh',

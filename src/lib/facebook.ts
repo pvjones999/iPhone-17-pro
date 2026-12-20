@@ -1,4 +1,5 @@
 import { getSimulatedTime } from './time';
+import type { FileAttachmentMeta } from './filesSession';
 import { ToolsChatAttachment } from './toolsCom';
 import { getActiveVpnInfo } from './x';
 import { getActiveVpnTierSpec, VpnTierId } from './vpnSubscription';
@@ -194,6 +195,7 @@ export interface FacebookMessengerMessage {
   text: string;
   mediaKeys?: string[];
   toolAttachment?: ToolsChatAttachment;
+  fileAttachment?: FileAttachmentMeta;
   timestamp: number;
   timeLabel: string;
   seen: boolean;
@@ -1298,6 +1300,7 @@ interface MirroredMetaInboxMessage {
   text: string;
   mediaKeys?: string[];
   toolAttachment?: ToolsChatAttachment;
+  fileAttachment?: FileAttachmentMeta;
   timestamp: number;
   edited?: boolean;
 }
@@ -1347,6 +1350,7 @@ function mapMetaMessageToMessenger(
     text: m.text,
     ...(m.mediaKeys && m.mediaKeys.length > 0 ? { mediaKeys: m.mediaKeys } : {}),
     ...(m.toolAttachment ? { toolAttachment: m.toolAttachment } : {}),
+    ...(m.fileAttachment ? { fileAttachment: m.fileAttachment } : {}),
     timestamp: m.timestamp,
     timeLabel: new Date(m.timestamp).toLocaleTimeString([], {
       hour: 'numeric',
@@ -1503,7 +1507,7 @@ export function appendMessengerMessage(
   },
   sender: 'user' | 'peer',
   text: string,
-  options?: { markUnread?: boolean; mediaKeys?: string[]; toolAttachment?: ToolsChatAttachment }
+  options?: { markUnread?: boolean; mediaKeys?: string[]; toolAttachment?: ToolsChatAttachment; fileAttachment?: FileAttachmentMeta }
 ): FacebookMessengerThread {
   const nowSim = getSimulatedTime();
   const timeLabel = new Date(nowSim).toLocaleTimeString([], {
@@ -1523,6 +1527,7 @@ export function appendMessengerMessage(
     text: text.trim(),
     ...(validMediaKeys ? { mediaKeys: validMediaKeys } : {}),
     ...(options?.toolAttachment ? { toolAttachment: options.toolAttachment } : {}),
+    ...(options?.fileAttachment ? { fileAttachment: options.fileAttachment } : {}),
     timestamp: nowSim,
     timeLabel,
     seen: sender === 'peer',
@@ -1572,6 +1577,7 @@ export function appendMessengerMessage(
       text: msg.text,
       ...(msg.mediaKeys ? { mediaKeys: msg.mediaKeys } : {}),
       ...(msg.toolAttachment ? { toolAttachment: msg.toolAttachment } : {}),
+      ...(msg.fileAttachment ? { fileAttachment: msg.fileAttachment } : {}),
       timestamp: msg.timestamp,
     };
     const nextMeta = [...metaThreads];

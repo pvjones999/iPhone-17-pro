@@ -39,6 +39,7 @@ export const INITIAL_APPS: AppConfig[] = [
   { id: 'netflix', name: 'Netflix', iconType: 'netflix', color: 'bg-black' },
   { id: 'x', name: 'X', iconType: 'x', color: 'bg-black' },
   { id: 'facebook', name: 'Facebook', iconType: 'facebook', color: 'bg-[#1877F2]' },
+  { id: 'files', name: 'Files', iconType: 'files', color: 'bg-sky-500' },
 ];
 
 export const DOCK_APPS: AppConfig[] = [

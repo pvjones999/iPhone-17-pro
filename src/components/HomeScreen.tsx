@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
-  Video, Calendar, Sun, Camera, Mail, FileText, CheckSquare, Clock, Tv2, Rocket, Play, Compass, Heart, Wallet, Settings, Phone, MessageSquare, Music, Star, X, ShieldCheck, Award, Car, Warehouse
+  Video, Calendar, Sun, Camera, Mail, FileText, CheckSquare, Clock, Tv2, Rocket, Play, Compass, Heart, Wallet, Settings, Phone, MessageSquare, Music, Star, X, ShieldCheck, Award, Car, Warehouse, FolderOpen
 } from 'lucide-react';
 import { AppConfig, AppStoreItem, CalendarEvent } from '../types';
 import { WidgetClock } from './WidgetClock';
@@ -53,6 +53,7 @@ const ALL_APPS_DATA: Record<string, { name: string; iconType: string; iconColor?
   x: { name: 'X', iconType: 'x' },
   facebook: { name: 'Facebook', iconType: 'facebook' },
   metabusiness: { name: 'Meta Business', iconType: 'metabusiness' },
+  files: { name: 'Files', iconType: 'files' },
 };
 
 export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
@@ -65,7 +66,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
   events = []
 }) => {
   const darkLabels = isDarkWallpaper(wallpaper);
-  const { isAndroid } = useHardwareState();
+  const { isAndroid, isSamsungZFold8, isGenericAndroid } = useHardwareState();
   const [currentPage, setCurrentPageState] = useState(0);
   const directionRef = useRef(0);
   const [calendarIconDate, setCalendarIconDate] = useState(() => {
@@ -271,6 +272,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
           <div className="w-13 h-13 rounded-2xl bg-gradient-to-tr from-amber-400 to-orange-600 flex flex-col items-center justify-center shadow-md select-none pointer-events-none relative overflow-hidden">
             <div className="absolute -bottom-4 -right-4 w-10 h-10 bg-white/10 rounded-full blur-sm"></div>
             <span className="text-white text-xl font-bold select-none">📦</span>
+          </div>
+        );
+      case 'files':
+        return (
+          <div className="w-13 h-13 rounded-2xl bg-white border border-zinc-100 flex items-center justify-center shadow-md select-none pointer-events-none relative overflow-hidden">
+            <div className="w-9 h-8 rounded-lg bg-gradient-to-b from-sky-400 to-blue-600 flex items-center justify-center shadow-xs relative">
+              <div className="absolute -top-1.5 left-0 w-4 h-2 rounded-t-md bg-sky-400" />
+              <FolderOpen className="w-4.5 h-4.5 text-white/95" />
+            </div>
           </div>
         );
       case 'facetime':
@@ -484,6 +494,31 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
           </div>
         );
       case 'calculator':
+        if (isSamsungZFold8) {
+          return (
+            <div className="w-13 h-13 rounded-[16px] bg-gradient-to-br from-[#37d67a] via-[#22b95c] to-[#118a3f] border border-emerald-200/35 flex flex-col items-center justify-center shadow-md select-none pointer-events-none relative overflow-hidden">
+              <div className="absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/20 to-transparent" />
+              <div className="grid grid-cols-2 gap-1.5 w-7 h-7 relative z-10">
+                <div className="flex items-center justify-center text-white text-[11px] font-black leading-none">+</div>
+                <div className="flex items-center justify-center text-white text-[12px] font-black leading-none">−</div>
+                <div className="flex items-center justify-center text-white text-[11px] font-black leading-none">×</div>
+                <div className="rounded-full bg-white text-[#159947] text-[10px] font-black flex items-center justify-center leading-none shadow-xs">=</div>
+              </div>
+            </div>
+          );
+        }
+        if (isGenericAndroid) {
+          return (
+            <div className="w-13 h-13 rounded-full bg-white border border-slate-200/80 flex items-center justify-center shadow-md select-none pointer-events-none relative overflow-hidden">
+              <div className="grid grid-cols-2 w-full h-full">
+                <div className="bg-[#5f6368] flex items-center justify-center text-white text-[11px] font-bold leading-none pl-1 pt-1">+</div>
+                <div className="bg-[#3c4043] flex items-center justify-center text-white text-[12px] font-bold leading-none pr-1 pt-1">−</div>
+                <div className="bg-[#3c4043] flex items-center justify-center text-white text-[11px] font-bold leading-none pl-1 pb-1">×</div>
+                <div className="bg-[#1a73e8] flex items-center justify-center text-white text-[12px] font-black leading-none pr-1 pb-1">=</div>
+              </div>
+            </div>
+          );
+        }
         return (
           <div className="w-13 h-13 rounded-2xl bg-zinc-950 border border-zinc-900 flex flex-col items-center justify-center shadow-md select-none pointer-events-none">
             <div className="grid grid-cols-2 gap-1 w-7 h-7">

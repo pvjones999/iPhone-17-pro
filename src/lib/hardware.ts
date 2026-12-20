@@ -9,6 +9,8 @@ export type DeviceModel =
   | 'iPhone16Pro'
   | 'iPhone17Pro'
   | 'iPhone17Air'
+  | 'iPhone18Pro'
+  | 'samsungZFold8'
   | 'android';
 
 export type ShopitDeviceModelLabel =
@@ -17,6 +19,8 @@ export type ShopitDeviceModelLabel =
   | 'iPhone 16'
   | 'iPhone 17 Pro'
   | 'iPhone 17 Air'
+  | 'iPhone 18 Pro'
+  | 'Samsung Z Fold 8'
   | 'Android';
 
 export type AndroidCameraType =
@@ -81,12 +85,20 @@ export type PhoneChassisColor =
   | 'steel'
   | 'darkred'
   | 'navyblue'
-  | 'ash';
+  | 'ash'
+  | 'glacier'
+  | 'burgundy'
+  | 'lavender'
+  | 'graphite'
+  | 'cream'
+  | 'pistachio';
 
-export type DeviceStorageCapacity = '32GB' | '64GB' | '128GB' | '256GB' | '512GB' | '1TB';
+export type DeviceStorageCapacity = '32GB' | '64GB' | '128GB' | '256GB' | '512GB' | '1TB' | '2TB';
 
 export const DEVICE_STORAGE_OPTIONS: DeviceStorageCapacity[] = ['256GB', '512GB', '1TB'];
 export const IPHONE_16_STORAGE_OPTIONS: DeviceStorageCapacity[] = ['128GB', '256GB', '512GB'];
+export const IPHONE_18_PRO_STORAGE_OPTIONS: DeviceStorageCapacity[] = ['256GB', '512GB', '1TB', '2TB'];
+export const SAMSUNG_Z_FOLD_8_STORAGE_OPTIONS: DeviceStorageCapacity[] = ['256GB', '512GB', '1TB'];
 export const ANDROID_STORAGE_OPTIONS: DeviceStorageCapacity[] = [
   '32GB',
   '64GB',
@@ -116,6 +128,12 @@ export const ALL_CHASSIS_COLORS: PhoneChassisColor[] = [
   'darkred',
   'navyblue',
   'ash',
+  'glacier',
+  'burgundy',
+  'lavender',
+  'graphite',
+  'cream',
+  'pistachio',
 ];
 
 export const IPHONE_16_PRO_COLORS: PhoneChassisColor[] = [
@@ -139,6 +157,20 @@ export const IPHONE_17_AIR_COLORS: PhoneChassisColor[] = [
   'lightgold',
   'cloudwhite',
   'spaceblack',
+];
+
+export const IPHONE_18_PRO_COLORS: PhoneChassisColor[] = [
+  'black',
+  'silver',
+  'glacier',
+  'burgundy',
+];
+
+export const SAMSUNG_Z_FOLD_8_COLORS: PhoneChassisColor[] = [
+  'lavender',
+  'graphite',
+  'cream',
+  'pistachio',
 ];
 
 export const ANDROID_COLORS: PhoneChassisColor[] = [
@@ -279,6 +311,42 @@ export const PHONE_CHASSIS_COLOR_OPTIONS: Array<{
     swatchStyle: 'linear-gradient(145deg, #3c3e42 0%, #141518 100%)',
     accentHex: '#27272a',
   },
+  {
+    id: 'glacier',
+    label: 'Glacier',
+    swatchStyle: 'linear-gradient(145deg, #c7d9ea 0%, #8faac6 100%)',
+    accentHex: '#9fb8d1',
+  },
+  {
+    id: 'burgundy',
+    label: 'Burgundy',
+    swatchStyle: 'linear-gradient(145deg, #7f3154 0%, #44162c 100%)',
+    accentHex: '#632340',
+  },
+  {
+    id: 'lavender',
+    label: 'Lavender',
+    swatchStyle: 'linear-gradient(145deg, #ddd4ea 0%, #b5a7cb 100%)',
+    accentHex: '#c6bad8',
+  },
+  {
+    id: 'graphite',
+    label: 'Graphite',
+    swatchStyle: 'linear-gradient(145deg, #565d68 0%, #2f343c 100%)',
+    accentHex: '#434952',
+  },
+  {
+    id: 'cream',
+    label: 'Cream',
+    swatchStyle: 'linear-gradient(145deg, #ffffff 0%, #eceae4 100%)',
+    accentHex: '#f5f4f0',
+  },
+  {
+    id: 'pistachio',
+    label: 'Pistachio',
+    swatchStyle: 'linear-gradient(145deg, #dbe6e3 0%, #adc0bb 100%)',
+    accentHex: '#c5d4d0',
+  },
 ];
 
 export function isValidChassisColor(raw: unknown): raw is PhoneChassisColor {
@@ -307,7 +375,11 @@ export function getColorsForDeviceModel(
   model: ShopitDeviceModelLabel | DeviceModel
 ): typeof PHONE_CHASSIS_COLOR_OPTIONS {
   let allowed: PhoneChassisColor[];
-  if (model === 'Android' || model === 'android') {
+  if (model === 'Samsung Z Fold 8' || model === 'samsungZFold8') {
+    allowed = SAMSUNG_Z_FOLD_8_COLORS;
+  } else if (model === 'iPhone 18 Pro' || model === 'iPhone18Pro') {
+    allowed = IPHONE_18_PRO_COLORS;
+  } else if (model === 'Android' || model === 'android') {
     allowed = ANDROID_COLORS;
   } else if (model === 'iPhone 16 Pro' || model === 'iPhone16Pro') {
     allowed = IPHONE_16_PRO_COLORS;
@@ -329,6 +401,12 @@ export function getColorsForDeviceModel(
 export function getStorageOptionsForDeviceModel(
   model: ShopitDeviceModelLabel | DeviceModel
 ): DeviceStorageCapacity[] {
+  if (model === 'iPhone 18 Pro' || model === 'iPhone18Pro') {
+    return IPHONE_18_PRO_STORAGE_OPTIONS;
+  }
+  if (model === 'Samsung Z Fold 8' || model === 'samsungZFold8') {
+    return SAMSUNG_Z_FOLD_8_STORAGE_OPTIONS;
+  }
   if (model === 'Android' || model === 'android') {
     return ANDROID_STORAGE_OPTIONS;
   }
@@ -347,7 +425,17 @@ export function getStorageOptionsForDeviceModel(
 
 export function toDeviceModel(
   modelLabel?: string | null
-): 'iPhone16' | 'iPhone16Plus' | 'iPhone16Pro' | 'iPhone17Air' | 'iPhone17Pro' | 'android' {
+):
+  | 'iPhone16'
+  | 'iPhone16Plus'
+  | 'iPhone16Pro'
+  | 'iPhone17Air'
+  | 'iPhone17Pro'
+  | 'iPhone18Pro'
+  | 'samsungZFold8'
+  | 'android' {
+  if (modelLabel === 'Samsung Z Fold 8' || modelLabel === 'samsungZFold8') return 'samsungZFold8';
+  if (modelLabel === 'iPhone 18 Pro' || modelLabel === 'iPhone18Pro') return 'iPhone18Pro';
   if (modelLabel === 'Android' || modelLabel === 'android') return 'android';
   if (modelLabel === 'iPhone 16 Pro' || modelLabel === 'iPhone16Pro') return 'iPhone16Pro';
   if (modelLabel === 'iPhone 16 Plus' || modelLabel === 'iPhone16Plus') return 'iPhone16Plus';
@@ -358,6 +446,8 @@ export function toDeviceModel(
 }
 
 export function formatDeviceModelLabel(model: DeviceModel, customAndroidName?: string): string {
+  if (model === 'samsungZFold8') return 'Samsung Z Fold 8';
+  if (model === 'iPhone18Pro') return 'iPhone 18 Pro';
   if (model === 'android') return customAndroidName?.trim() || readAndroidPhoneName();
   if (model === 'iPhone16Pro') return 'iPhone 16 Pro';
   if (model === 'iPhone16Plus') return 'iPhone 16 Plus';
@@ -365,6 +455,18 @@ export function formatDeviceModelLabel(model: DeviceModel, customAndroidName?: s
   if (model === 'iPhone17Air') return 'iPhone 17 Air';
   if (model === 'iPhone17Pro') return 'iPhone 17 Pro';
   return 'iPhone 17';
+}
+
+export function isGoogleAccountDevice(model: DeviceModel = readDeviceModel()): boolean {
+  return model === 'android' || model === 'samsungZFold8';
+}
+
+export function supportsRealFileSharing(model: DeviceModel = readDeviceModel()): boolean {
+  return model === 'iPhone18Pro' || model === 'samsungZFold8';
+}
+
+export function isFoldableDevice(model: DeviceModel = readDeviceModel()): boolean {
+  return model === 'samsungZFold8';
 }
 
 export type ActionButtonSystemAction =
@@ -409,6 +511,8 @@ export const ANDROID_PHONE_NAME_KEY = 'ios_android_phone_name';
 export const ANDROID_CAMERA_TYPE_KEY = 'ios_android_camera_type';
 export const ANDROID_INTERFACE_TYPE_KEY = 'ios_android_interface_type';
 export const ANDROID_BATTERY_MAH_KEY = 'ios_android_battery_mah';
+export const ANDROID_HAS_SIDE_FINGERPRINT_KEY = 'ios_android_has_side_fingerprint';
+export const FINGERPRINT_ENABLED_KEY = 'ios_fingerprint_enabled';
 
 export const DEVICE_MODEL_UPDATED_EVENT = 'ios_device_model_updated';
 export const ACTION_BUTTON_UPDATED_EVENT = 'ios_action_button_updated';
@@ -417,11 +521,20 @@ export const PHONE_CHASSIS_COLOR_UPDATED_EVENT = 'ios_phone_chassis_color_update
 export const DEVICE_STORAGE_UPDATED_EVENT = 'ios_device_storage_updated';
 export const DEVICE_NAME_UPDATED_EVENT = 'ios_device_name_updated';
 export const ANDROID_SPECS_UPDATED_EVENT = 'ios_android_specs_updated';
+export const FINGERPRINT_UPDATED_EVENT = 'ios_fingerprint_updated';
+
+export const FOLD_UNFOLDED_KEY = 'ios_fold_unfolded';
+export const FOLD_ACTIVE_SCREEN_KEY = 'ios_fold_active_screen';
+export const FOLD_WALLPAPER_1_KEY = 'ios_fold_wallpaper_1';
+export const FOLD_WALLPAPER_2_KEY = 'ios_fold_wallpaper_2';
+export const FOLD_STATE_UPDATED_EVENT = 'ios_fold_state_updated';
+export const FOLD_MULTITASK_EVENT = 'ios_fold_multitask_update';
 
 export const DEFAULT_ANDROID_PHONE_NAME = 'Tecno Pop 10';
 export const DEFAULT_ANDROID_CAMERA_TYPE: AndroidCameraType = 'cam6';
 export const DEFAULT_ANDROID_INTERFACE_TYPE: AndroidInterfaceType = 'waterdrop';
 export const DEFAULT_ANDROID_BATTERY_MAH = 5000;
+export const DEFAULT_ANDROID_HAS_SIDE_FINGERPRINT = false;
 
 export const SYSTEM_ACTION_OPTIONS: ActionButtonSystemOption[] = [
   {
@@ -455,6 +568,8 @@ export const DEFAULT_ACTION_BUTTON_CONFIG: ActionButtonConfig = {
 export function readDeviceModel(): DeviceModel {
   try {
     const raw = localStorage.getItem(DEVICE_MODEL_STORAGE_KEY);
+    if (raw === 'samsungZFold8') return 'samsungZFold8';
+    if (raw === 'iPhone18Pro') return 'iPhone18Pro';
     if (raw === 'iPhone16') return 'iPhone16';
     if (raw === 'iPhone16Plus') return 'iPhone16Plus';
     if (raw === 'iPhone16Pro') return 'iPhone16Pro';
@@ -555,6 +670,44 @@ export function setAndroidBatteryMah(mah: number): void {
   window.dispatchEvent(new CustomEvent(ANDROID_SPECS_UPDATED_EVENT, { detail: { batteryMah: valid } }));
 }
 
+export function readAndroidHasSideFingerprint(): boolean {
+  try {
+    return localStorage.getItem(ANDROID_HAS_SIDE_FINGERPRINT_KEY) === 'true';
+  } catch {
+    return DEFAULT_ANDROID_HAS_SIDE_FINGERPRINT;
+  }
+}
+
+export function setAndroidHasSideFingerprint(hasSensor: boolean): void {
+  try {
+    localStorage.setItem(ANDROID_HAS_SIDE_FINGERPRINT_KEY, String(Boolean(hasSensor)));
+  } catch {
+    // ignore
+  }
+  window.dispatchEvent(
+    new CustomEvent(ANDROID_SPECS_UPDATED_EVENT, { detail: { hasSideFingerprint: Boolean(hasSensor) } })
+  );
+}
+
+export function readFingerprintEnabled(): boolean {
+  try {
+    return localStorage.getItem(FINGERPRINT_ENABLED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setFingerprintEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(FINGERPRINT_ENABLED_KEY, String(Boolean(enabled)));
+  } catch {
+    // ignore
+  }
+  window.dispatchEvent(
+    new CustomEvent(FINGERPRINT_UPDATED_EVENT, { detail: { enabled: Boolean(enabled) } })
+  );
+}
+
 export function readPhoneChassisColor(): PhoneChassisColor {
   try {
     const raw = localStorage.getItem(PHONE_CHASSIS_COLOR_STORAGE_KEY);
@@ -587,7 +740,8 @@ export function readDeviceStorage(): DeviceStorageCapacity {
       raw === '128GB' ||
       raw === '256GB' ||
       raw === '512GB' ||
-      raw === '1TB'
+      raw === '1TB' ||
+      raw === '2TB'
     ) {
       return raw;
     }
@@ -595,6 +749,71 @@ export function readDeviceStorage(): DeviceStorageCapacity {
   } catch {
     return '64GB';
   }
+}
+
+// =========================================================================
+// SAMSUNG Z FOLD 8 STATE (Fold/Unfold, Other Screen 1/2, Dual Wallpapers)
+// =========================================================================
+
+export function readFoldUnfolded(): boolean {
+  try {
+    return localStorage.getItem(FOLD_UNFOLDED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setFoldUnfolded(unfolded: boolean): void {
+  try {
+    localStorage.setItem(FOLD_UNFOLDED_KEY, String(unfolded));
+  } catch {
+    // ignore
+  }
+  window.dispatchEvent(new CustomEvent(FOLD_STATE_UPDATED_EVENT, { detail: { unfolded } }));
+}
+
+export function readFoldActiveScreen(): 1 | 2 {
+  try {
+    return localStorage.getItem(FOLD_ACTIVE_SCREEN_KEY) === '2' ? 2 : 1;
+  } catch {
+    return 1;
+  }
+}
+
+export function setFoldActiveScreen(screen: 1 | 2): void {
+  try {
+    localStorage.setItem(FOLD_ACTIVE_SCREEN_KEY, String(screen));
+  } catch {
+    // ignore
+  }
+  window.dispatchEvent(new CustomEvent(FOLD_STATE_UPDATED_EVENT, { detail: { screen } }));
+}
+
+export function readFoldWallpaper(screen: 1 | 2): string | null {
+  try {
+    const val = localStorage.getItem(screen === 2 ? FOLD_WALLPAPER_2_KEY : FOLD_WALLPAPER_1_KEY);
+    return val && val.trim() ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setFoldWallpapers(wp: string, targets: { screen1: boolean; screen2: boolean }): void {
+  try {
+    if (targets.screen1) localStorage.setItem(FOLD_WALLPAPER_1_KEY, wp);
+    if (targets.screen2) localStorage.setItem(FOLD_WALLPAPER_2_KEY, wp);
+  } catch {
+    // ignore
+  }
+  window.dispatchEvent(new CustomEvent(FOLD_STATE_UPDATED_EVENT, { detail: { wallpaperUpdated: true } }));
+}
+
+export function dispatchFoldMultitask(leftApp: string | null, rightApp: string | null): void {
+  window.dispatchEvent(
+    new CustomEvent<{ leftApp: string | null; rightApp: string | null }>(FOLD_MULTITASK_EVENT, {
+      detail: { leftApp, rightApp },
+    })
+  );
 }
 
 export function setDeviceStorage(storage: DeviceStorageCapacity): void {
@@ -770,6 +989,17 @@ export function useHardwareState() {
   const [androidBatteryMah, setAndroidBatteryMahState] = useState<number>(() =>
     readAndroidBatteryMah()
   );
+  const [androidHasSideFingerprint, setAndroidHasSideFingerprintState] = useState<boolean>(() =>
+    readAndroidHasSideFingerprint()
+  );
+  const [fingerprintEnabled, setFingerprintEnabledState] = useState<boolean>(() =>
+    readFingerprintEnabled()
+  );
+
+  const [foldUnfolded, setFoldUnfoldedState] = useState<boolean>(() => readFoldUnfolded());
+  const [foldActiveScreen, setFoldActiveScreenState] = useState<1 | 2>(() => readFoldActiveScreen());
+  const [foldWallpaper1, setFoldWallpaper1State] = useState<string | null>(() => readFoldWallpaper(1));
+  const [foldWallpaper2, setFoldWallpaper2State] = useState<string | null>(() => readFoldWallpaper(2));
 
   useEffect(() => {
     const syncModel = () => {
@@ -787,7 +1017,17 @@ export function useHardwareState() {
       setAndroidCameraTypeState(readAndroidCameraType());
       setAndroidInterfaceTypeState(readAndroidInterfaceType());
       setAndroidBatteryMahState(readAndroidBatteryMah());
+      setAndroidHasSideFingerprintState(readAndroidHasSideFingerprint());
       setDeviceNameState(readDeviceName());
+    };
+    const syncFingerprint = () => {
+      setFingerprintEnabledState(readFingerprintEnabled());
+    };
+    const syncFold = () => {
+      setFoldUnfoldedState(readFoldUnfolded());
+      setFoldActiveScreenState(readFoldActiveScreen());
+      setFoldWallpaper1State(readFoldWallpaper(1));
+      setFoldWallpaper2State(readFoldWallpaper(2));
     };
     const handleStorage = (e: StorageEvent) => {
       if (e.key === DEVICE_MODEL_STORAGE_KEY || e.key === null) syncModel();
@@ -800,9 +1040,22 @@ export function useHardwareState() {
         e.key === ANDROID_CAMERA_TYPE_KEY ||
         e.key === ANDROID_INTERFACE_TYPE_KEY ||
         e.key === ANDROID_BATTERY_MAH_KEY ||
+        e.key === ANDROID_HAS_SIDE_FINGERPRINT_KEY ||
         e.key === null
       ) {
         syncAndroid();
+      }
+      if (e.key === FINGERPRINT_ENABLED_KEY || e.key === null) {
+        syncFingerprint();
+      }
+      if (
+        e.key === FOLD_UNFOLDED_KEY ||
+        e.key === FOLD_ACTIVE_SCREEN_KEY ||
+        e.key === FOLD_WALLPAPER_1_KEY ||
+        e.key === FOLD_WALLPAPER_2_KEY ||
+        e.key === null
+      ) {
+        syncFold();
       }
     };
 
@@ -812,6 +1065,8 @@ export function useHardwareState() {
     window.addEventListener(DEVICE_STORAGE_UPDATED_EVENT, syncStorage);
     window.addEventListener(DEVICE_NAME_UPDATED_EVENT, syncName);
     window.addEventListener(ANDROID_SPECS_UPDATED_EVENT, syncAndroid);
+    window.addEventListener(FINGERPRINT_UPDATED_EVENT, syncFingerprint);
+    window.addEventListener(FOLD_STATE_UPDATED_EVENT, syncFold);
     window.addEventListener('storage', handleStorage);
 
     return () => {
@@ -821,6 +1076,8 @@ export function useHardwareState() {
       window.removeEventListener(DEVICE_STORAGE_UPDATED_EVENT, syncStorage);
       window.removeEventListener(DEVICE_NAME_UPDATED_EVENT, syncName);
       window.removeEventListener(ANDROID_SPECS_UPDATED_EVENT, syncAndroid);
+      window.removeEventListener(FINGERPRINT_UPDATED_EVENT, syncFingerprint);
+      window.removeEventListener(FOLD_STATE_UPDATED_EVENT, syncFold);
       window.removeEventListener('storage', handleStorage);
     };
   }, []);
@@ -853,14 +1110,38 @@ export function useHardwareState() {
     setAndroidPhoneNameState(name.trim() || DEFAULT_ANDROID_PHONE_NAME);
   }, []);
 
+  const updateFingerprintEnabled = useCallback((enabled: boolean) => {
+    setFingerprintEnabled(enabled);
+    setFingerprintEnabledState(Boolean(enabled));
+  }, []);
+
+  const updateAndroidHasSideFingerprint = useCallback((hasSensor: boolean) => {
+    setAndroidHasSideFingerprint(hasSensor);
+    setAndroidHasSideFingerprintState(Boolean(hasSensor));
+  }, []);
+
+  const isSamsungZFold8 = deviceModel === 'samsungZFold8';
+  const isIPhone18Pro = deviceModel === 'iPhone18Pro';
+  const isGoogleOS = deviceModel === 'android' || isSamsungZFold8;
+  const hasFingerprintHardware =
+    isSamsungZFold8 || (deviceModel === 'android' && androidHasSideFingerprint);
+
   return {
     deviceModel,
-    isAndroid: deviceModel === 'android',
+    isAndroid: isGoogleOS,
+    isGenericAndroid: deviceModel === 'android',
+    isSamsungZFold8,
+    isIPhone18Pro,
     isIPhone16: deviceModel === 'iPhone16',
     isIPhone16Plus: deviceModel === 'iPhone16Plus',
     isIPhone16Pro: deviceModel === 'iPhone16Pro',
     isIPhone17Pro: deviceModel === 'iPhone17Pro',
     isIPhone17Air: deviceModel === 'iPhone17Air',
+    canShareRealFiles: isIPhone18Pro || isSamsungZFold8,
+    foldUnfolded,
+    foldActiveScreen,
+    foldWallpaper1,
+    foldWallpaper2,
     actionButtonConfig,
     updateActionButtonConfig,
     chassisColor,
@@ -874,5 +1155,10 @@ export function useHardwareState() {
     androidCameraType,
     androidInterfaceType,
     androidBatteryMah,
+    androidHasSideFingerprint,
+    updateAndroidHasSideFingerprint,
+    fingerprintEnabled,
+    updateFingerprintEnabled,
+    hasFingerprintHardware,
   };
 }
