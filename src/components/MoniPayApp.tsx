@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Eye, EyeOff, ArrowUpRight, ArrowDownLeft, Settings, Plus, Check, ChevronRight, ChevronDown,
   CreditCard, Wallet, Send, User, Copy, Moon, Sun, Phone, Share2, ClipboardCheck, ArrowLeft, RefreshCw, X, Printer, Download,
-  SlidersHorizontal, ArrowUp, ArrowDown, Search, Wifi, Megaphone, BarChart2
+  SlidersHorizontal, ArrowUp, ArrowDown, Search, Wifi, Megaphone, BarChart2, Landmark, ShieldAlert, Lock
 } from 'lucide-react';
 import {
   buildStorageItemsFromCart,
@@ -10,10 +10,28 @@ import {
   buyShopitProductsInIDB,
   createShopitDeliveryOrderFromPurchase,
   formatShopitOrderLineSummary,
+  registerPurchasedSystemsImmediately,
   SHOPIT_DELIVERY_FEE_NGN,
 } from '../lib/shopitDb';
 import { setHeavyItem } from '../lib/db';
 import { getSimulatedTime } from '../lib/time';
+import {
+  MAX_LOAN_AMOUNT_NGN,
+  LOAN_DURATION_OPTIONS,
+  getLoanDurationMeta,
+  computeMonipayTransactedVolume,
+  computeMaxEligibleLoan,
+  readOwnedCollateralAssets,
+  readActiveMonipayLoan,
+  writeActiveMonipayLoan,
+  setCollateralSeizedFlag,
+  forfeitActiveLoanCollateral,
+  processMonipayLoanTick,
+  MONIPAY_LOAN_UPDATED_EVENT,
+  type LoanDurationKey,
+  type MonipayLoan,
+  type CollateralAsset,
+} from '../lib/monipayLoan';
 
 interface MoniPayAppProps {
   systemTime: Date;
@@ -230,6 +248,33 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
   const [openHistoryDropdown, setOpenHistoryDropdown] = useState<null | 'type' | 'status' | 'month'>(null);
   const [analysisMonthKey, setAnalysisMonthKey] = useState<string | null>(null);
   const [statusToast, setStatusToast] = useState<string>('');
+
+  // MoniPay Loan & Collateral state (inside Settings)
+  const [activeLoan, setActiveLoan] = useState<MonipayLoan | null>(() => readActiveMonipayLoan());
+  const [loanAmountInput, setLoanAmountInput] = useState<string>('');
+  const [loanDuration, setLoanDuration] = useState<LoanDurationKey>('1w');
+  const [selectedCollateralId, setSelectedCollateralId] = useState<string>('');
+  const [loanError, setLoanError] = useState<string>('');
+  const [collateralAssets, setCollateralAssets] = useState<CollateralAsset[]>(() =>
+    readOwnedCollateralAssets()
+  );
+
+  useEffect(() => {
+    const syncLoans = () => {
+      processMonipayLoanTick(getSimulatedTime());
+      setActiveLoan(readActiveMonipayLoan());
+      setCollateralAssets(readOwnedCollateralAssets());
+    };
+    syncLoans();
+    window.addEventListener(MONIPAY_LOAN_UPDATED_EVENT, syncLoans);
+    window.addEventListener('storage_inventory_updated', syncLoans);
+    window.addEventListener('polanco_garage_updated', syncLoans);
+    return () => {
+      window.removeEventListener(MONIPAY_LOAN_UPDATED_EVENT, syncLoans);
+      window.removeEventListener('storage_inventory_updated', syncLoans);
+      window.removeEventListener('polanco_garage_updated', syncLoans);
+    };
+  }, [systemTime]);
 
   const showToast = (msg: string) => {
     setStatusToast(msg);
@@ -2373,15 +2418,36 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
                 />
               </div>
 
-              {/* Trigger Submit Action */}
-              <button 
-                id="transfer_proceed_submit_btn"
-                onClick={handleProceedTransfer}
-                disabled={!(transferTargetAcct.length === 10 || transferTargetAcct.length === 6) || !transferAmount}
-                className="w-full py-3 mt-2 bg-[#00C37A] text-black font-extrabold text-xs rounded-xl shadow-xs hover:bg-emerald-450 disabled:opacity-45 select-none active:scale-98 transition duration-150"
-              >
-                Send Transfer Instantly
-              </button>
+              {/* Trigger Submit Action — strictly greyed out on insufficient / negative balance */}
+              {(() => {
+                const parsedTransferAmt = parseFloat(transferAmount);
+                const transferFee = Number.isFinite(parsedTransferAmt) && parsedTransferAmt >= 10000 ? parsedTransferAmt * 0.02 : 0;
+                const totalNeeded = Number.isFinite(parsedTransferAmt) && parsedTransferAmt > 0 ? parsedTransferAmt + transferFee : 0;
+                const isInsufficient = availableBalance <= 0 || (totalNeeded > 0 && totalNeeded > availableBalance);
+                const isInvalid = !(transferTargetAcct.length === 10 || transferTargetAcct.length === 6) || !Number.isFinite(parsedTransferAmt) || parsedTransferAmt <= 0;
+                const isDisabled = isInvalid || isInsufficient;
+                return (
+                  <>
+                    {isInsufficient && (
+                      <div className="bg-red-500/10 border border-red-500/30 text-red-400 text-[9.5px] font-bold p-2 rounded-xl text-center">
+                        Insufficient balance: need {formatNaira(totalNeeded || 1)} (have {formatNaira(availableBalance)}).
+                      </div>
+                    )}
+                    <button 
+                      id="transfer_proceed_submit_btn"
+                      onClick={handleProceedTransfer}
+                      disabled={isDisabled}
+                      className={`w-full py-3 mt-2 font-extrabold text-xs rounded-xl shadow-xs select-none transition duration-150 ${
+                        isDisabled
+                          ? 'bg-zinc-700 text-zinc-400 cursor-not-allowed opacity-65'
+                          : 'bg-[#00C37A] text-black hover:bg-emerald-450 active:scale-98 cursor-pointer'
+                      }`}
+                    >
+                      {isInsufficient ? 'Insufficient Balance' : 'Send Transfer Instantly'}
+                    </button>
+                  </>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -3409,6 +3475,260 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
               </div>
             </div>
 
+            {/* MONIPAY LOAN & COLLATERAL SECTION */}
+            <div className={`p-4 rounded-[24px] ${styleCard} space-y-3`} id="monipay_loan_section">
+              <div className="flex items-center justify-between border-b pb-2 border-zinc-500/10">
+                <div className="flex items-center gap-1.5">
+                  <Landmark className="w-4 h-4 text-[#00C37A]" />
+                  <span className="text-xs font-black uppercase tracking-wider">
+                    {activeLoan ? (activeLoan.status === 'seized' ? 'Collateral Seized' : 'Active Loan') : 'Take a Loan'}
+                  </span>
+                </div>
+                <span className="text-[8.5px] font-bold text-[#00C37A]">Max ₦3M</span>
+              </div>
+
+              {activeLoan ? (
+                <div className="space-y-2.5 text-xs">
+                  {activeLoan.status === 'seized' && (
+                    <div className="bg-red-500/15 border border-red-500/40 rounded-xl p-2.5 text-red-300 space-y-1">
+                      <div className="flex items-center gap-1.5 font-black text-[10px] uppercase">
+                        <ShieldAlert className="w-3.5 h-3.5" /> Collateral Seized — Overdue
+                      </div>
+                      <p className="text-[9px] leading-snug text-red-200/90">
+                        <strong>{activeLoan.collateral.name}</strong> is locked and will not be released until you repay.
+                        {activeLoan.graceDeadlineAt
+                          ? ` Deadline: ${Math.max(0, Math.ceil((activeLoan.graceDeadlineAt - getSimulatedTime()) / 86_400_000))} day(s) left (${activeLoan.graceDeadlineDays}d max).`
+                          : ''}
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="bg-black/25 border border-white/10 rounded-xl p-2.5 space-y-1 text-[10px]">
+                    <div className="flex justify-between"><span className="opacity-70">Principal</span><span className="font-mono font-bold">₦{activeLoan.principal.toLocaleString()}</span></div>
+                    <div className="flex justify-between"><span className="opacity-70">Interest ({Math.round(activeLoan.interestRate * 100)}%)</span><span className="font-mono font-bold text-amber-400">₦{activeLoan.interestAmount.toLocaleString()}</span></div>
+                    <div className="flex justify-between border-t border-white/10 pt-1"><span className="font-bold">Total to Repay</span><span className="font-mono font-black text-[#00C37A]">₦{activeLoan.totalDue.toLocaleString()}</span></div>
+                    <div className="flex justify-between"><span className="opacity-70">Collateral</span><span className="font-bold truncate max-w-[140px]">{activeLoan.collateral.name}</span></div>
+                    <div className="flex justify-between"><span className="opacity-70">Duration</span><span>{activeLoan.durationLabel} · Due {new Date(activeLoan.dueAt).toLocaleDateString()}</span></div>
+                  </div>
+
+                  {(() => {
+                    const canRepay = availableBalance >= activeLoan.totalDue && availableBalance > 0;
+                    return (
+                      <div className="space-y-2">
+                        {!canRepay && (
+                          <div className="text-[9px] font-bold text-red-400 bg-red-500/10 border border-red-500/25 rounded-lg p-1.5 text-center">
+                            Insufficient balance to repay (need ₦{(activeLoan.totalDue - availableBalance).toLocaleString()} more).
+                          </div>
+                        )}
+                        <button
+                          id="monipay_repay_loan_btn"
+                          disabled={!canRepay}
+                          onClick={() => {
+                            if (!canRepay) return;
+                            const nextBal = Math.max(0, availableBalance - activeLoan.totalDue);
+                            localStorage.setItem('monipay_balance', nextBal.toString());
+                            setAvailableBalance(nextBal);
+                            setCollateralSeizedFlag(activeLoan.collateral, false);
+                            const txNow = getSimulatedTime();
+                            const newTx: Transaction = {
+                              id: 'tx_loan_repay_' + txNow,
+                              type: 'outbound',
+                              title: 'MoniPay Loan Repayment',
+                              subtitle: `Released: ${activeLoan.collateral.name}`,
+                              amount: activeLoan.totalDue,
+                              timestampMs: txNow,
+                              timeStr: formatOPayDateTime(txNow),
+                              category: 'Transfers',
+                              processingStatus: 'Successful',
+                            };
+                            setTransactions((prev) => [newTx, ...prev]);
+                            writeActiveMonipayLoan(null);
+                            showToast(`Loan repaid! ${activeLoan.collateral.name} released.`);
+                            onTriggerNotification('MoniPay Loan Repaid', `Paid ₦${activeLoan.totalDue.toLocaleString()}. ${activeLoan.collateral.name} has been released.`);
+                          }}
+                          className={`w-full py-2.5 rounded-xl font-black text-[10.5px] uppercase tracking-wider transition ${
+                            canRepay
+                              ? 'bg-[#00C37A] text-black hover:bg-emerald-400 cursor-pointer'
+                              : 'bg-zinc-700 text-zinc-400 cursor-not-allowed opacity-65'
+                          }`}
+                        >
+                          {canRepay ? `Repay ₦${activeLoan.totalDue.toLocaleString()}` : 'Insufficient Balance to Repay'}
+                        </button>
+
+                        {activeLoan.status === 'seized' && (
+                          <button
+                            id="monipay_forfeit_collateral_btn"
+                            onClick={() => {
+                              forfeitActiveLoanCollateral(false);
+                              showToast('Collateral left with MoniPay. Loan wiped out.');
+                            }}
+                            className="w-full py-2 rounded-xl bg-red-600/20 hover:bg-red-600/35 border border-red-500/40 text-red-300 font-bold text-[10px] uppercase tracking-wider cursor-pointer"
+                          >
+                            Leave {activeLoan.collateral.name} with MoniPay (Wipe Loan)
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+              ) : (() => {
+                const transactedVol = computeMonipayTransactedVolume();
+                const maxEligible = computeMaxEligibleLoan(transactedVol);
+                const parsedPrincipal = Math.floor(Number(loanAmountInput) || 0);
+                const durMeta = getLoanDurationMeta(loanDuration);
+                const interestAmt = Math.round(parsedPrincipal * durMeta.interestRate);
+                const totalRepay = parsedPrincipal + interestAmt;
+                const qualifyingCollaterals = collateralAssets.filter((c) => c.valueNGN >= (parsedPrincipal || 1));
+                const pickedCollateral = qualifyingCollaterals.find((c) => `${c.source}:${c.id}` === selectedCollateralId) || null;
+                const canApply =
+                  maxEligible > 0 &&
+                  parsedPrincipal >= 1000 &&
+                  parsedPrincipal <= maxEligible &&
+                  Boolean(pickedCollateral);
+
+                return (
+                  <div className="space-y-2.5 text-[10px]">
+                    <div className="bg-black/25 border border-white/10 rounded-xl p-2 flex justify-between">
+                      <span className="opacity-75">Transacted Volume</span>
+                      <span className="font-mono font-bold">₦{transactedVol.toLocaleString()}</span>
+                    </div>
+                    <div className="bg-[#00C37A]/10 border border-[#00C37A]/25 rounded-xl p-2 flex justify-between">
+                      <span className="text-[#00C37A] font-bold">Eligible Loan Limit</span>
+                      <span className="font-mono font-black text-[#00C37A]">₦{maxEligible.toLocaleString()}</span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="font-bold uppercase text-[8.5px] opacity-70">Loan Amount (₦)</label>
+                      <input
+                        type="number"
+                        placeholder={`Up to ₦${maxEligible.toLocaleString()}`}
+                        value={loanAmountInput}
+                        onChange={(e) => {
+                          setLoanAmountInput(e.target.value);
+                          setLoanError('');
+                        }}
+                        className={`w-full p-2 rounded-xl text-xs font-mono font-bold outline-none ${
+                          monipayTheme === 'dark' ? 'bg-zinc-900 border border-zinc-700 text-white' : 'bg-zinc-100 border border-zinc-300 text-zinc-900'
+                        }`}
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="font-bold uppercase text-[8.5px] opacity-70">Repayment Period & Interest</label>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {LOAN_DURATION_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setLoanDuration(opt.id)}
+                            className={`py-1.5 px-2 rounded-lg border text-[9px] font-bold cursor-pointer ${
+                              loanDuration === opt.id
+                                ? 'bg-[#00C37A] text-black border-emerald-300'
+                                : 'bg-black/25 border-white/10 opacity-80'
+                            }`}
+                          >
+                            {opt.label} · {opt.percentLabel}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="font-bold uppercase text-[8.5px] opacity-70 flex items-center gap-1">
+                        <Lock className="w-2.5 h-2.5" /> Collateral (worth ≥ ₦{parsedPrincipal.toLocaleString()})
+                      </label>
+                      {qualifyingCollaterals.length === 0 ? (
+                        <div className="text-[8.5px] text-amber-400 bg-amber-500/10 border border-amber-500/25 rounded-lg p-2">
+                          No purchased item in Storage or Garage is worth at least ₦{(parsedPrincipal || 1).toLocaleString()}.
+                        </div>
+                      ) : (
+                        <select
+                          value={selectedCollateralId}
+                          onChange={(e) => setSelectedCollateralId(e.target.value)}
+                          className={`w-full p-2 rounded-xl text-[10px] font-bold ${
+                            monipayTheme === 'dark' ? 'bg-zinc-900 border border-zinc-700 text-white' : 'bg-zinc-100 border border-zinc-300 text-zinc-900'
+                          }`}
+                        >
+                          <option value="">-- Select Collateral --</option>
+                          {qualifyingCollaterals.map((c) => (
+                            <option key={`${c.source}:${c.id}`} value={`${c.source}:${c.id}`}>
+                              {c.name} ({c.categoryLabel}) — ₦{c.valueNGN.toLocaleString()}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+
+                    {parsedPrincipal > 0 && (
+                      <div className="bg-black/25 border border-white/10 rounded-xl p-2 space-y-0.5 text-[9.5px]">
+                        <div className="flex justify-between"><span>Interest ({durMeta.percentLabel})</span><span className="font-mono text-amber-400">₦{interestAmt.toLocaleString()}</span></div>
+                        <div className="flex justify-between font-black"><span>Total Repayable</span><span className="font-mono text-[#00C37A]">₦{totalRepay.toLocaleString()}</span></div>
+                      </div>
+                    )}
+
+                    {loanError && <p className="text-[9px] text-red-400 font-bold">{loanError}</p>}
+
+                    <button
+                      id="monipay_take_loan_btn"
+                      type="button"
+                      disabled={!canApply}
+                      onClick={() => {
+                        if (!pickedCollateral) {
+                          setLoanError('Select a collateral worth at least the loan amount.');
+                          return;
+                        }
+                        if (parsedPrincipal > maxEligible || parsedPrincipal > MAX_LOAN_AMOUNT_NGN) {
+                          setLoanError(`Maximum eligible loan is ₦${maxEligible.toLocaleString()}.`);
+                          return;
+                        }
+                        const nowMs = getSimulatedTime();
+                        const newLoan: MonipayLoan = {
+                          id: 'loan_' + nowMs,
+                          principal: parsedPrincipal,
+                          interestRate: durMeta.interestRate,
+                          interestAmount: interestAmt,
+                          totalDue: totalRepay,
+                          durationKey: loanDuration,
+                          durationLabel: durMeta.label,
+                          takenAt: nowMs,
+                          dueAt: nowMs + durMeta.days * 86_400_000,
+                          status: 'active',
+                          collateral: pickedCollateral,
+                        };
+                        const nextBal = availableBalance + parsedPrincipal;
+                        localStorage.setItem('monipay_balance', nextBal.toString());
+                        setAvailableBalance(nextBal);
+                        const loanTx: Transaction = {
+                          id: 'tx_loan_' + nowMs,
+                          type: 'inbound',
+                          title: 'MoniPay Loan Disbursed',
+                          subtitle: `Collateral: ${pickedCollateral.name} (${durMeta.label})`,
+                          amount: parsedPrincipal,
+                          timestampMs: nowMs,
+                          timeStr: formatOPayDateTime(nowMs),
+                          category: 'Deposits',
+                          processingStatus: 'Successful',
+                        };
+                        setTransactions((prev) => [loanTx, ...prev]);
+                        writeActiveMonipayLoan(newLoan);
+                        setLoanAmountInput('');
+                        setSelectedCollateralId('');
+                        showToast(`₦${parsedPrincipal.toLocaleString()} loan credited!`);
+                        onTriggerNotification('MoniPay Loan Approved', `₦${parsedPrincipal.toLocaleString()} credited. Repay ₦${totalRepay.toLocaleString()} in ${durMeta.label}.`);
+                      }}
+                      className={`w-full py-2.5 rounded-xl font-black text-[10.5px] uppercase tracking-wider transition ${
+                        canApply
+                          ? 'bg-[#00C37A] text-black hover:bg-emerald-400 cursor-pointer'
+                          : 'bg-zinc-700 text-zinc-400 cursor-not-allowed opacity-65'
+                      }`}
+                    >
+                      Take Loan
+                    </button>
+                  </div>
+                );
+              })()}
+            </div>
+
             {/* Profile Info block */}
             <div className={`p-4 rounded-[24px] ${styleCard} text-center space-y-1`}>
               <User className="w-6 h-6 text-[#00C37A] mx-auto" />
@@ -3488,29 +3808,30 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
                 </div>
               </div>
 
-              {/* Security confirmation with user balance check/auto-replenish */}
-              <div className="bg-[#00C37A]/5 border border-[#00C37A]/15 rounded-xl p-3 flex justify-between items-center">
+              {/* Strict balance check (no auto-replenish — greyed out if short) */}
+              <div className={`border rounded-xl p-3 flex justify-between items-center ${
+                availableBalance < Number(pendingPayment.amount || 0) || availableBalance <= 0
+                  ? 'bg-red-500/10 border-red-500/30'
+                  : 'bg-[#00C37A]/5 border-[#00C37A]/15'
+              }`}>
                 <div className="text-left">
                   <span className="text-[8px] uppercase font-bold text-zinc-400 block leading-none">Your MoniPay Balance</span>
                   <strong className="text-white text-xs font-mono">₦{availableBalance.toLocaleString()}</strong>
                 </div>
                 {availableBalance < Number(pendingPayment.amount || 0) && (
-                  <span className="text-[8.5px] text-amber-500 font-bold bg-amber-500/10 px-2 py-1 rounded">
-                    Wallet auto-replenished (+₦{(Number(pendingPayment.amount || 0) - availableBalance).toLocaleString()})
+                  <span className="text-[8.5px] text-red-400 font-bold bg-red-500/15 px-2 py-1 rounded">
+                    Need ₦{(Number(pendingPayment.amount || 0) - availableBalance).toLocaleString()} more
                   </span>
                 )}
               </div>
 
               {/* Confirm submit button */}
               <button
+                disabled={availableBalance < Number(pendingPayment.amount || 0) || availableBalance <= 0 || isProcessingTransaction}
                 onClick={() => {
                   const paymentCost = Number(pendingPayment.amount || 0);
+                  if (availableBalance < paymentCost || availableBalance <= 0) return;
                   setIsProcessingTransaction(true);
-
-                  // Auto top up balance if they are short to prevent transaction failures
-                  if (availableBalance < paymentCost) {
-                    setAvailableBalance(paymentCost + 50000); 
-                  }
 
                   setTimeout(() => {
                     const finalBal = Math.max(0, availableBalance - paymentCost);
@@ -3558,6 +3879,7 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
                         paymentMethod: 'MoniPay Naira Pay',
                         nowSim: shopNowMs,
                       });
+                      registerPurchasedSystemsImmediately(pendingPayment.items, 'NGN', shopNowMs, order.id);
 
                       // Clear cart
                       localStorage.setItem('shopit_cart', JSON.stringify([]));
@@ -3602,9 +3924,15 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
                     setIsProcessingTransaction(false);
                   }, 2000);
                 }}
-                className="w-full py-3.5 bg-[#00C37A] hover:bg-[#00B06F] text-black font-black text-xs uppercase tracking-widest rounded-2xl shadow-lg transition active:scale-97 cursor-pointer"
+                className={`w-full py-3.5 font-black text-xs uppercase tracking-widest rounded-2xl shadow-lg transition ${
+                  availableBalance < Number(pendingPayment.amount || 0) || availableBalance <= 0 || isProcessingTransaction
+                    ? 'bg-zinc-700 text-zinc-400 cursor-not-allowed opacity-65'
+                    : 'bg-[#00C37A] hover:bg-[#00B06F] text-black active:scale-97 cursor-pointer'
+                }`}
               >
-                Confirm Naira Authorization
+                {availableBalance < Number(pendingPayment.amount || 0) || availableBalance <= 0
+                  ? 'Insufficient Naira Balance'
+                  : 'Confirm Naira Authorization'}
               </button>
             </div>
           </div>

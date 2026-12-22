@@ -9,6 +9,7 @@ import {
   buyShopitProductsInIDB,
   createShopitDeliveryOrderFromPurchase,
   formatShopitOrderLineSummary,
+  registerPurchasedSystemsImmediately,
   SHOPIT_DELIVERY_FEE_USD,
 } from '../lib/shopitDb';
 import { getSimulatedTime } from '../lib/time';
@@ -1679,13 +1680,35 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
                 </div>
               </div>
 
-              <button
-                id="pn_wire_submit_btn"
-                onClick={handleAuthorizeWire}
-                className="w-full py-2.5 bg-gradient-to-r from-amber-600 to-amber-400 text-slate-950 font-black text-xs uppercase tracking-wider rounded-xl hover:from-amber-500 active:scale-95 transition cursor-pointer"
-              >
-                Authorize SWIFT Wire
-              </button>
+              {(() => {
+                const parsedAmt = parseFloat(wireAmount);
+                const isInsufficient =
+                  wallets[wireFrom] <= 0 ||
+                  (Number.isFinite(parsedAmt) && parsedAmt > wallets[wireFrom]);
+                const isDisabled =
+                  !Number.isFinite(parsedAmt) || parsedAmt <= 0 || isInsufficient;
+                return (
+                  <>
+                    {isInsufficient && (
+                      <div className="bg-red-500/10 border border-red-500/25 text-red-400 text-[9.5px] font-bold p-2 rounded-xl text-center">
+                        Insufficient {wireFrom.toUpperCase()} balance ({walletConfigs[wireFrom].symbol}{wallets[wireFrom].toLocaleString()} available).
+                      </div>
+                    )}
+                    <button
+                      id="pn_wire_submit_btn"
+                      onClick={handleAuthorizeWire}
+                      disabled={isDisabled}
+                      className={`w-full py-2.5 font-black text-xs uppercase tracking-wider rounded-xl transition ${
+                        isDisabled
+                          ? 'bg-zinc-700 text-zinc-400 cursor-not-allowed opacity-65'
+                          : 'bg-gradient-to-r from-amber-600 to-amber-400 text-slate-950 hover:from-amber-500 active:scale-95 cursor-pointer'
+                      }`}
+                    >
+                      {isInsufficient ? 'Insufficient Balance' : 'Authorize SWIFT Wire'}
+                    </button>
+                  </>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -1764,13 +1787,35 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
                 </div>
               </div>
 
-              <button
-                id="pn_bridge_confirm_btn"
-                onClick={handleAuthorizeBridge}
-                className="w-full py-2.5 bg-gradient-to-r from-amber-600 to-amber-400 text-slate-950 font-black text-xs uppercase tracking-wider rounded-xl hover:from-amber-500 active:scale-95 transition cursor-pointer"
-              >
-                Confirm Cross-App Transfer
-              </button>
+              {(() => {
+                const parsedAmt = parseFloat(bridgeAmount);
+                const isInsufficient =
+                  wallets.ngn <= 0 ||
+                  (Number.isFinite(parsedAmt) && parsedAmt > wallets.ngn);
+                const isDisabled =
+                  !Number.isFinite(parsedAmt) || parsedAmt <= 0 || isInsufficient;
+                return (
+                  <>
+                    {isInsufficient && (
+                      <div className="bg-red-500/10 border border-red-500/25 text-red-400 text-[9.5px] font-bold p-2 rounded-xl text-center">
+                        Insufficient NGN balance (₦{wallets.ngn.toLocaleString()} available).
+                      </div>
+                    )}
+                    <button
+                      id="pn_bridge_confirm_btn"
+                      onClick={handleAuthorizeBridge}
+                      disabled={isDisabled}
+                      className={`w-full py-2.5 font-black text-xs uppercase tracking-wider rounded-xl transition ${
+                        isDisabled
+                          ? 'bg-zinc-700 text-zinc-400 cursor-not-allowed opacity-65'
+                          : 'bg-gradient-to-r from-amber-600 to-amber-400 text-slate-950 hover:from-amber-500 active:scale-95 cursor-pointer'
+                      }`}
+                    >
+                      {isInsufficient ? 'Insufficient Balance' : 'Confirm Cross-App Transfer'}
+                    </button>
+                  </>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -2058,33 +2103,31 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
               </div>
             </div>
 
-            {/* Swiss balance safety check / auto-replenish */}
-            <div className="bg-amber-500/5 border border-amber-500/15 rounded-xl p-3 flex justify-between items-center">
+            {/* Swiss balance strict check (no auto-replenish, greyed out if short) */}
+            <div className={`border rounded-xl p-3 flex justify-between items-center ${
+              wallets.usd < Number(pendingPayment.amount || 0)
+                ? 'bg-red-500/10 border-red-500/30'
+                : 'bg-amber-500/5 border-amber-500/15'
+            }`}>
               <div className="text-left">
                 <span className="text-[8px] uppercase font-bold text-slate-400 block leading-none">Your High-End USD Wallet</span>
                 <strong className="text-white text-xs font-mono">${wallets.usd?.toLocaleString()}</strong>
               </div>
-              {wallets.usd < pendingPayment.amount && (
-                <span className="text-[8.5px] text-amber-500 font-bold bg-amber-500/10 px-2 py-1 rounded w-auto self-center">
-                  Wallet auto-replenished (+${(pendingPayment.amount - wallets.usd).toLocaleString()})
+              {wallets.usd < Number(pendingPayment.amount || 0) && (
+                <span className="text-[8.5px] text-red-400 font-bold bg-red-500/15 px-2 py-1 rounded">
+                  Need ${(Number(pendingPayment.amount || 0) - wallets.usd).toLocaleString()} more
                 </span>
               )}
             </div>
 
             {/* Confirm wire button */}
             <button
+              disabled={wallets.usd < Number(pendingPayment.amount || 0) || wallets.usd <= 0 || isProcessingOverlay}
               onClick={() => {
-                const paymentCost = pendingPayment.amount;
+                const paymentCost = Number(pendingPayment.amount || 0);
+                if (wallets.usd < paymentCost || wallets.usd <= 0) return;
                 setIsProcessingOverlay(true);
                 setProcessingText("Establishing encrypted Swiss payment tunnels...");
-
-                // Ensure balance is sufficient
-                if (wallets.usd < paymentCost) {
-                  setWallets(prev => ({
-                    ...prev,
-                    usd: paymentCost + 10000 
-                  }));
-                }
 
                 setTimeout(() => {
                   setWallets(prev => ({
@@ -2128,6 +2171,7 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
                       paymentMethod: 'Polynational Swiss Pay',
                       nowSim: getSimulatedTime(),
                     });
+                    registerPurchasedSystemsImmediately(pendingPayment.items, 'USD', getSimulatedTime(), order.id);
 
                     // Clear cart
                     localStorage.setItem('shopit_cart', JSON.stringify([]));
@@ -2166,9 +2210,15 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
                   setIsProcessingOverlay(false);
                 }, 2000);
               }}
-              className="w-full py-3.5 bg-gradient-to-r from-amber-600 to-amber-500 text-slate-950 font-black text-xs uppercase tracking-widest rounded-2xl shadow-lg transition active:scale-97 cursor-pointer text-center"
+              className={`w-full py-3.5 font-black text-xs uppercase tracking-widest rounded-2xl shadow-lg transition text-center ${
+                wallets.usd < Number(pendingPayment.amount || 0) || wallets.usd <= 0 || isProcessingOverlay
+                  ? 'bg-zinc-700 text-zinc-400 cursor-not-allowed opacity-65'
+                  : 'bg-gradient-to-r from-amber-600 to-amber-500 text-slate-950 active:scale-97 cursor-pointer'
+              }`}
             >
-              Confirm Swiss Elite Wire ($)
+              {wallets.usd < Number(pendingPayment.amount || 0) || wallets.usd <= 0
+                ? 'Insufficient USD Balance'
+                : 'Confirm Swiss Elite Wire ($)'}
             </button>
           </div>
         </div>

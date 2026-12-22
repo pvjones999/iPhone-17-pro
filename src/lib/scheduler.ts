@@ -19,6 +19,7 @@ import {
   checkToolsScheduledDeliveries,
 } from './toolsCom';
 import { processShopitDeliveriesTick } from './shopitDb';
+import { processMonipayLoanTick } from './monipayLoan';
 
 /**
  * Throttled / change-only localStorage setter:
@@ -157,6 +158,9 @@ export function startOsBackgroundScheduler(
 
       // 3a-v. Shopit USD arrival in Nigeria & working-day local delivery lifecycle
       processShopitDeliveriesTick(nowSim);
+
+      // 3a-vi. MoniPay loan overdue collateral seizure & grace deadline auto-forfeiture
+      processMonipayLoanTick(nowSim);
 
       const metaTick = processMetaBusinessSuiteAdsTick(nowSim);
       if (metaTick.newMessages.length > 0) {

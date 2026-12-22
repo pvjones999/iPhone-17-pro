@@ -38,7 +38,25 @@ import {
   BASE_STORAGE_DEVICE_ID,
   ensureBaseDeviceInStorage,
   syncDeliveredShopitOrdersToStorage,
+  registerPurchasedSystemsImmediately,
 } from '../lib/shopitDb';
+import {
+  SYSTEM_BRAND_OPTIONS,
+  WINDOWS_VERSION_OPTIONS,
+  SYSTEM_STORAGE_OPTIONS,
+  SYSTEM_COLOR_OPTIONS,
+  SYSTEM_PROCESSOR_OPTIONS,
+  SYSTEM_BIOMETRICS_OPTIONS,
+  setActiveSystemSpec,
+  type SystemBrand,
+  type WindowsVersion,
+  type SystemStorageCapacity,
+  type SystemColor,
+  type SystemInputMode,
+  type SystemBiometrics,
+  type SystemProcessor,
+  type ComputerSystemSpec,
+} from '../lib/computerSystem';
 import { AndroidCameraModulePreview, AndroidInterfacePreview } from './AndroidPreviews';
 import { MoniPayApp } from './MoniPayApp';
 import { PolynationalApp } from './PolynationalApp';
@@ -1502,6 +1520,14 @@ export const AppScreens: React.FC<AppScreensProps> = ({
   const [newProdAndroidBattery, setNewProdAndroidBattery] = useState<number>(5000);
   const [newProdAndroidInterface, setNewProdAndroidInterface] = useState<AndroidInterfaceType>('waterdrop');
   const [newProdAndroidHasSideFingerprint, setNewProdAndroidHasSideFingerprint] = useState<boolean>(false);
+  // Electronics -> System (Laptop / Desktop) creation states
+  const [newProdSysBrand, setNewProdSysBrand] = useState<SystemBrand>('iMac');
+  const [newProdSysWindows, setNewProdSysWindows] = useState<WindowsVersion>('Windows 11');
+  const [newProdSysStorage, setNewProdSysStorage] = useState<SystemStorageCapacity>('512GB');
+  const [newProdSysColor, setNewProdSysColor] = useState<SystemColor>('silver');
+  const [newProdSysInputMode, setNewProdSysInputMode] = useState<SystemInputMode>('touch-and-mouse');
+  const [newProdSysBiometrics, setNewProdSysBiometrics] = useState<SystemBiometrics>('both');
+  const [newProdSysProcessor, setNewProdSysProcessor] = useState<SystemProcessor>('Intel Core i7');
   const [newProdStock, setNewProdStock] = useState('10');
   const [newProdImages, setNewProdImages] = useState<string[]>([]);
   const [isUploadingProdImgs, setIsUploadingProdImgs] = useState(false);
@@ -7276,6 +7302,25 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         return;
       }
 
+      // Strict balance check — no negative balances allowed
+      if (checkoutPayCurrency === 'NGN') {
+        const mpBal = parseFloat(localStorage.getItem('monipay_balance') || '148500');
+        if (!Number.isFinite(mpBal) || mpBal <= 0 || mpBal < cartTotalNGN) {
+          alert(`Insufficient MoniPay balance (₦${mpBal.toLocaleString()} available, need ₦${cartTotalNGN.toLocaleString()}).`);
+          return;
+        }
+      } else {
+        let pnUsd = 9480;
+        try {
+          const w = JSON.parse(localStorage.getItem('polynational_wallets') || '{}');
+          if (typeof w?.usd === 'number') pnUsd = w.usd;
+        } catch {}
+        if (pnUsd <= 0 || pnUsd < cartTotalUSD) {
+          alert(`Insufficient Polynational USD balance ($${pnUsd.toLocaleString()} available, need $${cartTotalUSD.toLocaleString()}).`);
+          return;
+        }
+      }
+
       // Advance to visual confirmation step "Are you sure?"
       setCheckoutStep('confirm');
     };
@@ -7356,6 +7401,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         paymentMethod: isPayingNGN ? 'MoniPay Naira Card' : 'Polynational Swiss Card',
         orderNumber: receiptNo,
       });
+      registerPurchasedSystemsImmediately(cart, orderCurrency, systemTime.getTime(), order.id);
 
       const etaStr = new Date(order.deliveredAt).toLocaleDateString([], {
         weekday: 'short',
@@ -7381,7 +7427,9 @@ export const AppScreens: React.FC<AppScreensProps> = ({
         const specNote =
           it.category === 'Electronics' && it.electronicsSubType === 'device' && it.deviceUsability === 'usable'
             ? ` (${it.deviceModelType === 'Android' ? (it.androidPhoneName || DEFAULT_ANDROID_PHONE_NAME) : (it.deviceModelType || 'iPhone 17 Pro')} • ${formatChassisColorLabel(it.deviceColor)} • ${it.deviceStorage || '64GB'})`
-            : '';
+            : it.category === 'Electronics' && it.electronicsSubType === 'system' && it.systemSpec
+              ? ` (${it.systemSpec.brand} • ${it.systemSpec.osName} • ${it.systemSpec.processor} • ${it.systemSpec.storage})`
+              : '';
         return `- ${it.name} [${originLabel}]${specNote} [Qty: ${qty} x ${singlePriceStr} = ${rowTotalStr}]`;
       }).join('\n');
 
@@ -7457,7 +7505,20 @@ export const AppScreens: React.FC<AppScreensProps> = ({
           : [defaultFallbackImg];
 
       const isDevice = newProdCategory === 'Electronics' && newProdElectronicsType === 'device';
+      const isSystem = newProdCategory === 'Electronics' && newProdElectronicsType === 'system';
       const isUsable = isDevice && newProdDeviceUsability === 'usable';
+      const builtSystemSpec: ComputerSystemSpec | undefined = isSystem
+        ? {
+            brand: newProdSysBrand,
+            osName: newProdSysBrand === 'iMac' ? 'macOS' : newProdSysWindows,
+            storage: newProdSysStorage,
+            color: newProdSysColor,
+            inputMode: newProdSysInputMode,
+            biometrics: newProdSysBiometrics,
+            processor: newProdSysProcessor,
+            profileSetupComplete: false,
+          }
+        : undefined;
 
       const created: ShopitProduct = {
         id: 'p_custom_' + Date.now(),
@@ -7492,7 +7553,12 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                       }
                     : {}),
             }
-          : {}),
+          : isSystem && builtSystemSpec
+            ? {
+                electronicsSubType: 'system' as const,
+                systemSpec: builtSystemSpec,
+              }
+            : {}),
       };
 
       try {
@@ -8103,10 +8169,11 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                   <div className="space-y-2.5 p-3 rounded-2xl bg-black/25 border border-white/10 animate-fadeIn">
                     <div className="space-y-1 text-left">
                       <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Electronics Option</label>
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-3 gap-1.5">
                         {[
                           { id: 'standard' as const, label: 'Standard Item' },
                           { id: 'device' as const, label: 'Device' },
+                          { id: 'system' as const, label: 'System' },
                         ].map((opt) => (
                           <button
                             key={opt.id}
@@ -8114,9 +8181,9 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                             type="button"
                             onClick={() => {
                               setNewProdElectronicsType(opt.id);
-                              if (opt.id === 'standard') setNewProdDeviceUsability('');
+                              if (opt.id !== 'device') setNewProdDeviceUsability('');
                             }}
-                            className={`py-2 px-2.5 rounded-xl text-[9.5px] font-extrabold border transition cursor-pointer ${
+                            className={`py-2 px-2 rounded-xl text-[9px] font-extrabold border transition cursor-pointer ${
                               newProdElectronicsType === opt.id
                                 ? 'bg-indigo-600 text-white border-indigo-400 shadow'
                                 : 'bg-black/30 text-zinc-300 border-white/10 hover:bg-black/45'
@@ -8127,6 +8194,146 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                         ))}
                       </div>
                     </div>
+
+                    {/* System (Laptop / Desktop) Configurator */}
+                    {newProdElectronicsType === 'system' && (
+                      <div className="space-y-2.5 pt-2 border-t border-white/10 animate-fadeIn">
+                        <div className="space-y-1 text-left">
+                          <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">System Brand</label>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {SYSTEM_BRAND_OPTIONS.map((brand) => (
+                              <button
+                                key={brand}
+                                type="button"
+                                onClick={() => setNewProdSysBrand(brand)}
+                                className={`py-1.5 px-2 rounded-xl text-[9px] font-extrabold border transition cursor-pointer ${
+                                  newProdSysBrand === brand
+                                    ? 'bg-sky-600 text-white border-sky-400'
+                                    : 'bg-black/30 text-zinc-300 border-white/10'
+                                }`}
+                              >
+                                {brand}
+                              </button>
+                            ))}
+                          </div>
+                          <p className="text-[7px] text-zinc-400">
+                            {newProdSysBrand === 'iMac'
+                              ? 'Runs macOS with iCloud support on new profiles.'
+                              : 'Runs Windows (Win 7–9 have larger bezels; Win 11 is ultra-thin).'}
+                          </p>
+                        </div>
+
+                        {newProdSysBrand !== 'iMac' && (
+                          <div className="space-y-1 text-left">
+                            <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Windows Version</label>
+                            <select
+                              value={newProdSysWindows}
+                              onChange={(e) => setNewProdSysWindows(e.target.value as WindowsVersion)}
+                              className={`w-full rounded-xl p-2 text-[10px] font-bold ${t.input}`}
+                            >
+                              {WINDOWS_VERSION_OPTIONS.map((w) => (
+                                <option key={w} value={w}>{w}</option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-1 text-left">
+                            <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Storage</label>
+                            <select
+                              value={newProdSysStorage}
+                              onChange={(e) => setNewProdSysStorage(e.target.value as SystemStorageCapacity)}
+                              className={`w-full rounded-xl p-2 text-[10px] font-bold ${t.input}`}
+                            >
+                              {SYSTEM_STORAGE_OPTIONS.map((s) => (
+                                <option key={s} value={s}>{s}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="space-y-1 text-left">
+                            <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Processor</label>
+                            <select
+                              value={newProdSysProcessor}
+                              onChange={(e) => setNewProdSysProcessor(e.target.value as SystemProcessor)}
+                              className={`w-full rounded-xl p-2 text-[10px] font-bold ${t.input}`}
+                            >
+                              {SYSTEM_PROCESSOR_OPTIONS.map((p) => (
+                                <option key={p.id} value={p.id}>{p.id} ({p.speedLabel})</option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1 text-left">
+                          <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">System Color</label>
+                          <div className="flex flex-wrap gap-1.5">
+                            {SYSTEM_COLOR_OPTIONS.map((c) => (
+                              <button
+                                key={c.id}
+                                type="button"
+                                onClick={() => setNewProdSysColor(c.id)}
+                                className={`px-2 py-1 rounded-lg border text-[8.5px] font-bold flex items-center gap-1 cursor-pointer ${
+                                  newProdSysColor === c.id
+                                    ? 'bg-white/15 border-sky-400 text-white'
+                                    : 'bg-black/30 border-white/10 text-zinc-300'
+                                }`}
+                              >
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full border border-white/30"
+                                  style={{ background: c.swatch }}
+                                />
+                                {c.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1 text-left">
+                          <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Input Mode</label>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {[
+                              { id: 'touch-and-mouse' as const, label: 'Touch & Mouse' },
+                              { id: 'mouse-only' as const, label: 'Mouse Only' },
+                            ].map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => setNewProdSysInputMode(m.id)}
+                                className={`py-1.5 px-2 rounded-xl text-[9px] font-extrabold border cursor-pointer ${
+                                  newProdSysInputMode === m.id
+                                    ? 'bg-[#00C37A] text-black border-emerald-300'
+                                    : 'bg-black/30 text-zinc-300 border-white/10'
+                                }`}
+                              >
+                                {m.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1 text-left">
+                          <label className="font-bold uppercase opacity-75 text-[7.5px] tracking-wider block">Biometrics</label>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {SYSTEM_BIOMETRICS_OPTIONS.map((b) => (
+                              <button
+                                key={b.id}
+                                type="button"
+                                onClick={() => setNewProdSysBiometrics(b.id)}
+                                className={`py-1.5 px-2 rounded-xl text-[9px] font-extrabold border text-left cursor-pointer ${
+                                  newProdSysBiometrics === b.id
+                                    ? 'bg-indigo-500 text-white border-indigo-300'
+                                    : 'bg-black/30 text-zinc-300 border-white/10'
+                                }`}
+                              >
+                                <div>{b.label}</div>
+                                <div className="text-[7px] opacity-80 font-normal">{b.desc}</div>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Device -> Usable vs Non-Usable */}
                     {newProdElectronicsType === 'device' && (
@@ -8916,6 +9123,16 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                       )}
                     </div>
                   )}
+                  {selectedProduct.category === 'Electronics' && selectedProduct.electronicsSubType === 'system' && selectedProduct.systemSpec && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      <span className="text-[7.5px] font-black uppercase px-2 py-0.5 rounded-full border bg-sky-500/20 text-sky-200 border-sky-400/40">
+                        System · {selectedProduct.systemSpec.brand} ({selectedProduct.systemSpec.osName})
+                      </span>
+                      <span className="text-[7.5px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-400/30">
+                        {selectedProduct.systemSpec.processor} · {selectedProduct.systemSpec.storage} · {selectedProduct.systemSpec.color} · {selectedProduct.systemSpec.inputMode === 'mouse-only' ? 'Mouse Only' : 'Touch & Mouse'}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Star Verified Grade Badge */}
@@ -9237,14 +9454,45 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                       </>
                     )}
 
-                    <button
-                      id="checkout_modal_action_btn"
-                      type="button"
-                      onClick={handleCheckoutSubmit}
-                      className="w-full py-2.5 bg-[#00C37A] hover:bg-[#00B06F] text-black font-black text-[10px] uppercase tracking-wider rounded-xl shadow-md transition duration-150 active:scale-95 cursor-pointer text-center"
-                    >
-                      Initiate Secure Checkout
-                    </button>
+                    {(() => {
+                      let liveBal = 0;
+                      let required = 0;
+                      if (checkoutPayCurrency === 'NGN') {
+                        liveBal = parseFloat(localStorage.getItem('monipay_balance') || '148500');
+                        required = cartTotalNGN;
+                      } else {
+                        try {
+                          const w = JSON.parse(localStorage.getItem('polynational_wallets') || '{"usd":9480}');
+                          liveBal = Number(w?.usd ?? 0);
+                        } catch {
+                          liveBal = 0;
+                        }
+                        required = cartTotalUSD;
+                      }
+                      const isShort = !Number.isFinite(liveBal) || liveBal <= 0 || liveBal < required;
+                      return (
+                        <div className="space-y-1.5">
+                          {isShort && (
+                            <div className="text-[8.5px] font-bold text-red-400 bg-red-500/10 border border-red-500/30 rounded-xl p-2 text-center">
+                              Insufficient {checkoutPayCurrency === 'NGN' ? 'MoniPay' : 'Polynational'} balance ({checkoutPayCurrency === 'NGN' ? `₦${liveBal.toLocaleString()}` : `$${liveBal.toLocaleString()}`} available · need {checkoutPayCurrency === 'NGN' ? `₦${required.toLocaleString()}` : `$${required.toLocaleString()}`}).
+                            </div>
+                          )}
+                          <button
+                            id="checkout_modal_action_btn"
+                            type="button"
+                            disabled={isShort}
+                            onClick={handleCheckoutSubmit}
+                            className={`w-full py-2.5 font-black text-[10px] uppercase tracking-wider rounded-xl shadow-md transition duration-150 text-center ${
+                              isShort
+                                ? 'bg-zinc-700 text-zinc-400 cursor-not-allowed opacity-65'
+                                : 'bg-[#00C37A] hover:bg-[#00B06F] text-black active:scale-95 cursor-pointer'
+                            }`}
+                          >
+                            {isShort ? 'Insufficient Balance' : 'Initiate Secure Checkout'}
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </>
               )}
@@ -10457,8 +10705,63 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                       </div>
                     )}
 
-                    {/* Remove Product Options and Actions (disabled for In Use device) */}
-                    {!it.isCurrentDevice && (
+                    {/* Seized Loan Collateral Notice */}
+                    {it.seizedByMonipayLoan && (
+                      <div className="bg-red-500/15 border border-red-500/40 rounded-xl p-2 mt-1 text-[8px] text-red-300 font-bold flex items-center justify-between gap-2">
+                        <span>🔒 Seized by MoniPay (Loan Collateral)</span>
+                        <span className="text-[7px] uppercase text-red-200/80">Locked until repaid</span>
+                      </div>
+                    )}
+
+                    {/* Electronics System (Laptop / Desktop) Specs & Launch Action */}
+                    {it.category === 'Electronics' && it.electronicsSubType === 'system' && it.systemSpec && (
+                      <div className="bg-slate-900/80 border border-sky-400/30 rounded-xl p-2 mt-1 text-[8px] flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="text-sky-300 font-bold uppercase tracking-wider text-[7.5px] block">
+                            Computer System · {it.systemSpec.osName}
+                          </span>
+                          <span className="text-white font-semibold text-[9px] block truncate">
+                            {it.systemSpec.brand} · {it.systemSpec.processor} · {it.systemSpec.storage} · {it.systemSpec.inputMode === 'mouse-only' ? 'Mouse Only' : 'Touch & Mouse'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={Boolean(it.seizedByMonipayLoan)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (it.seizedByMonipayLoan) return;
+                            const nextInv = inventory.map((row) =>
+                              row.id === it.id ? { ...row, hasBeenActivated: true } : row
+                            );
+                            setInventory(nextInv);
+                            try {
+                              localStorage.setItem('storage_inventory', JSON.stringify(nextInv));
+                            } catch {}
+                            void setHeavyItem('storage_inventory', nextInv).catch(() => {});
+                            window.dispatchEvent(new Event('storage_inventory_updated'));
+                            setActiveSystemSpec({
+                              ...it.systemSpec,
+                              id: it.id,
+                              profileSetupComplete: Boolean(it.hasBeenActivated),
+                            });
+                            onTriggerNotification(
+                              `${it.systemSpec.brand} ${it.systemSpec.osName}`,
+                              it.hasBeenActivated ? 'Switched to system.' : 'Booting first-time setup...'
+                            );
+                          }}
+                          className={`px-3 py-1 rounded-lg font-bold text-[8.5px] shadow-xs transition shrink-0 ${
+                            it.seizedByMonipayLoan
+                              ? 'bg-zinc-700 text-zinc-400 cursor-not-allowed opacity-65'
+                              : 'bg-sky-500 hover:bg-sky-400 text-white active:scale-95 cursor-pointer'
+                          }`}
+                        >
+                          {it.seizedByMonipayLoan ? 'Seized' : it.hasBeenActivated ? 'Switch' : 'Use'}
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Remove Product Options and Actions (disabled for In Use device or Seized collateral) */}
+                    {!it.isCurrentDevice && !it.seizedByMonipayLoan && (
                       <div className="flex justify-end pt-1.5 border-t border-white/5 mt-1">
                         {confirmDeleteId === it.id ? (
                           <div className="flex gap-1 items-center animate-fadeIn">

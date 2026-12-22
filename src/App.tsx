@@ -48,6 +48,8 @@ import {
 import { OPEN_FILE_VIEWER_EVENT, clearActiveViewedFile } from './lib/filesSession';
 import { formatChassisColorLabel } from './lib/shopitDb';
 import { IPhoneSetupOverlay, IPhoneSetupOverlayMode } from './components/IPhoneSetupOverlay';
+import { LaptopFrame } from './components/LaptopFrame';
+import { useComputerSystemState, setActiveSystemSpec } from './lib/computerSystem';
 
 export default function App() {
   const [activeApp, setActiveApp] = useState<string | null>(null);
@@ -195,6 +197,15 @@ export default function App() {
 
   // Samsung Z Fold 8 Dual-Screen Multitasking State
   const { isSamsungZFold8, foldUnfolded } = useHardwareState();
+  // Active Computer / Laptop System State
+  const {
+    activeSystem,
+    isSystemActive,
+    taskbarApps: systemTaskbarApps,
+    systemWallpaper: activeSystemWallpaper,
+    faceIdEnabled: systemFaceIdEnabled,
+    fingerprintEnabled: systemFingerprintEnabled,
+  } = useComputerSystemState();
   const [multitask, setMultitask] = useState<{ left: string | null; right: string | null }>({
     left: null,
     right: null,
@@ -820,7 +831,60 @@ export default function App() {
       {/* Snug device layout with equal small horizontal padding so left & right side buttons are both reachable */}
       <div ref={horizontalScrollRef} className="w-full flex-grow flex items-center py-6 relative z-10 overflow-x-auto">
         <div className="w-max min-w-full shrink-0 flex items-center justify-center">
-          {/* Center Screen: The physical iPhone Bezel & simulation screen */}
+          {/* Center Screen: Laptop / Desktop System OR physical Phone Bezel */}
+          {isSystemActive && activeSystem ? (
+            <div className="flex justify-center w-full py-2 px-2">
+              <LaptopFrame
+                system={activeSystem}
+                taskbarApps={systemTaskbarApps}
+                systemWallpaper={activeSystemWallpaper}
+                faceIdEnabled={systemFaceIdEnabled}
+                fingerprintEnabled={systemFingerprintEnabled}
+                systemTime={systemTime}
+                phoneFirstName={firstName}
+                phoneLastName={lastName}
+                onExitToPhone={() => setActiveSystemSpec(null)}
+                onTriggerNotification={triggerNotification}
+                renderAppWindow={(appId) => (
+                  <AppScreens
+                    appId={appId}
+                    notes={notes}
+                    setNotes={setNotes}
+                    reminders={reminders}
+                    setReminders={setReminders}
+                    events={events}
+                    setEvents={setEvents}
+                    mails={mails}
+                    setMails={setMails}
+                    chats={chats}
+                    setChats={setChats}
+                    songs={songs}
+                    setSongs={setSongs}
+                    activeSong={activeSong}
+                    setActiveSong={setActiveSong}
+                    isPlaying={isPlaying}
+                    setIsPlaying={setIsPlaying}
+                    storeItems={storeItems}
+                    setStoreItems={setStoreItems}
+                    wallpaper={wallpaper}
+                    setWallpaper={setWallpaper}
+                    systemTime={systemTime}
+                    setSystemTime={setSystemTime}
+                    onTriggerNotification={triggerNotification}
+                    addLog={addLog}
+                    onChangeTime={handleChangeTime}
+                    firstName={firstName}
+                    setFirstName={setFirstName}
+                    lastName={lastName}
+                    setLastName={setLastName}
+                    setActiveApp={openApp}
+                    pendingPayment={pendingPayment}
+                    setPendingPayment={setPendingPayment}
+                  />
+                )}
+              />
+            </div>
+          ) : (
           <div className="flex justify-center shrink-0 py-2 px-2" id="iphone_frame_container">
           <DeviceFrame 
             activeApp={activeApp} 
@@ -1270,6 +1334,7 @@ export default function App() {
             )}
           </DeviceFrame>
           </div>
+          )}
         </div>
       </div>
 

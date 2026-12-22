@@ -17,6 +17,10 @@ import {
 } from './hardware';
 import { getSimulatedTime } from './time';
 import { pushSystemNotification } from './notifications';
+import {
+  normalizeComputerSystemSpec,
+  type ComputerSystemSpec,
+} from './computerSystem';
 
 export const SHOPIT_PRODUCTS_IDB_KEY = 'shopit_products_idb';
 export const SHOPIT_PENDING_TX_IDB_KEY = 'shopit_pending_transactions_idb';
@@ -34,7 +38,7 @@ export const SHOPIT_DELIVERY_FEE_USD = Number(
 const DEFAULT_PRODUCT_IMAGE =
   'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=400&q=80';
 
-export type ElectronicsSubType = 'standard' | 'device';
+export type ElectronicsSubType = 'standard' | 'device' | 'system';
 export type DeviceUsability = 'usable' | 'non-usable';
 
 export interface ShopitProduct {
@@ -63,6 +67,8 @@ export interface ShopitProduct {
   androidInterfaceType?: AndroidInterfaceType;
   androidBatteryMah?: number;
   androidHasSideFingerprint?: boolean;
+  // Electronics -> System (Laptop / Desktop) configuration
+  systemSpec?: ComputerSystemSpec;
 }
 
 export interface ShopitPendingCheckoutTx {
@@ -116,6 +122,8 @@ function normalizeProduct(raw: Partial<ShopitProduct> & { id?: string }): Shopit
   const usdPriceVal = raw.usdPrice !== undefined ? Number(raw.usdPrice) : 0;
 
   const isDevice = raw.category === 'Electronics' && raw.electronicsSubType === 'device';
+  const isSystem = raw.category === 'Electronics' && raw.electronicsSubType === 'system';
+  const normalizedSystemSpec = isSystem ? normalizeComputerSystemSpec(raw.systemSpec) : undefined;
   const deviceUsability = isDevice
     ? raw.deviceUsability === 'usable'
       ? 'usable'
@@ -201,7 +209,12 @@ function normalizeProduct(raw: Partial<ShopitProduct> & { id?: string }): Shopit
               }
             : {}),
         }
-      : {}),
+      : isSystem && normalizedSystemSpec
+        ? {
+            electronicsSubType: 'system' as const,
+            systemSpec: normalizedSystemSpec,
+          }
+        : {}),
   };
 }
 
@@ -537,8 +550,12 @@ export function buildStorageItemsFromCart(
       it.category === 'Electronics' &&
       it.electronicsSubType === 'device' &&
       it.deviceUsability === 'usable';
+    const isSystemUnit =
+      it.category === 'Electronics' &&
+      it.electronicsSubType === 'system' &&
+      Boolean(it.systemSpec);
 
-    if (isUsableDevice) {
+    if (isUsableDevice || isSystemUnit) {
       for (let u = 0; u < qty; u += 1) {
         results.push({
           ...compactIt,
@@ -660,7 +677,9 @@ export function formatShopitOrderLineSummary(items: any[]): string {
                 ? it.androidPhoneName || 'Tecno Pop 10'
                 : it.deviceModelType || 'iPhone 17 Pro'
             } • ${formatChassisColorLabel(it.deviceColor)} • ${it.deviceStorage || '64GB'})`
-          : '';
+          : it.category === 'Electronics' && it.electronicsSubType === 'system' && it.systemSpec
+            ? ` (${it.systemSpec.brand} · ${it.systemSpec.osName} · ${it.systemSpec.processor} · ${it.systemSpec.storage})`
+            : '';
       return `- ${it.name}${spec} × ${qty}`;
     })
     .join('\n');
@@ -724,6 +743,50 @@ export function syncDeliveredShopitOrdersToStorage(
     list: [...recoveredItems, ...safeInv],
     changed: true,
   };
+}
+
+export function registerPurchasedSystemsImmediately(
+  rawItems: any[],
+  currency: 'NGN' | 'USD',
+  timestampMs: number,
+  sourceOrderId: string
+): void {
+  if (!Array.isArray(rawItems) || rawItems.length === 0) return;
+  const systemItems = rawItems.filter(
+    (it) =>
+      it &&
+      typeof it === 'object' &&
+      it.category === 'Electronics' &&
+      it.electronicsSubType === 'system' &&
+      Boolean(it.systemSpec)
+  );
+  if (systemItems.length === 0) return;
+
+  let currentInv: any[] = [];
+  try {
+    const saved = localStorage.getItem('storage_inventory');
+    currentInv = saved ? JSON.parse(saved) : [];
+    if (!Array.isArray(currentInv)) currentInv = [];
+  } catch {
+    currentInv = [];
+  }
+
+  const alreadyStored = currentInv.some((x) => x?.sourceOrderId === sourceOrderId);
+  if (alreadyStored) return;
+
+  const built = buildStorageItemsFromCart(systemItems, currency, timestampMs, sourceOrderId);
+  if (built.length === 0) return;
+
+  const nextInv = [...built, ...currentInv];
+  try {
+    localStorage.setItem('storage_inventory', JSON.stringify(nextInv));
+  } catch {
+    // ignore quota error
+  }
+  void setHeavyItem('storage_inventory', nextInv).catch(() => {});
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('storage_inventory_updated'));
+  }
 }
 
 export function processShopitDeliveriesTick(nowSim = getSimulatedTime()): void {
