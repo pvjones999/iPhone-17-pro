@@ -50,6 +50,7 @@ import {
   UserPlus,
   Download,
   Loader2,
+  KeyRound,
 } from 'lucide-react';
 import {
   ComputerSystemSpec,
@@ -60,12 +61,25 @@ import {
   getProcessorSpeedLabel,
   getSystemBezelClass,
   getSystemColorMeta,
+  readSystemFaceIdEnabled,
+  readSystemFingerprintEnabled,
+  readSystemPassword,
+  readSystemSavedWindows,
+  saveSystemWindowsState,
   setActiveSystemSpec,
   setSystemFaceIdEnabled,
   setSystemFingerprintEnabled,
+  setSystemPassword,
   setSystemWallpaper,
   setTaskbarApps,
 } from '../lib/computerSystem';
+import {
+  playCameraShutterSound,
+  captureScreenToJpegBlob,
+  startSyntheticScreenRecorder,
+  SyntheticScreenRecorderHandle,
+  triggerFileDownload,
+} from '../lib/mediaCapture';
 import { PaintApp, CorelDrawApp, WordApp, PowerPointApp } from './ComputerApps';
 
 interface LaptopFrameProps {
@@ -138,6 +152,10 @@ function getDesktopAppIcon(appId: string, className = 'w-5 h-5 text-white') {
       return <MapPin className={className} />;
     case 'settings':
       return <SettingsIcon className={className} />;
+    case 'screenshot':
+      return <Camera className={className} />;
+    case 'screenrecord':
+      return <Video className={className} />;
     default:
       return <LayoutGrid className={className} />;
   }
@@ -164,6 +182,20 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
 
   const hasFaceIdHardware = system.biometrics === 'faceid' || system.biometrics === 'both';
   const hasFingerprintHardware = system.biometrics === 'fingerprint' || system.biometrics === 'both';
+  const availableApps = ALL_DESKTOP_APPS.filter(
+    (app) => hasCapture || (app.id !== 'screenshot' && app.id !== 'screenrecord')
+  );
+
+  // Per-system persistent biometrics & password
+  const [localFaceId, setLocalFaceId] = useState<boolean>(
+    () => readSystemFaceIdEnabled(system.id) || faceIdEnabled
+  );
+  const [localFingerprint, setLocalFingerprint] = useState<boolean>(
+    () => readSystemFingerprintEnabled(system.id) || fingerprintEnabled
+  );
+  const [savedPassword, setSavedPassword] = useState<string>(() => readSystemPassword(system.id));
+  const [passwordDraft, setPasswordDraft] = useState('');
+  const [passwordConfirm, setPasswordConfirm] = useState('');
 
   // Lock screen & setup wizard
   const [isLocked, setIsLocked] = useState<boolean>(false);
@@ -178,10 +210,14 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
   const [setupError, setSetupError] = useState('');
   const [isSettingUp, setIsSettingUp] = useState(false);
 
-  // Desktop & windowing state
+  // Desktop & windowing state (persisted per system ID)
   const [selectedIconId, setSelectedIconId] = useState<string | null>(null);
-  const [activeWindowId, setActiveWindowId] = useState<string | null>(null);
-  const [openWindowIds, setOpenWindowIds] = useState<string[]>([]);
+  const [activeWindowId, setActiveWindowId] = useState<string | null>(
+    () => readSystemSavedWindows(system.id).activeId
+  );
+  const [openWindowIds, setOpenWindowIds] = useState<string[]>(
+    () => readSystemSavedWindows(system.id).openIds
+  );
   const [isMaximized, setIsMaximized] = useState<boolean>(true);
   const [launchingApp, setLaunchingApp] = useState<{ id: string; name: string } | null>(null);
   const [settingsTab, setSettingsTab] = useState<
@@ -201,7 +237,9 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
 
   // Virtual Mouse Cursor & Trackpad
   const screenRef = useRef<HTMLDivElement>(null);
+  const recorderRef = useRef<SyntheticScreenRecorderHandle | null>(null);
   const [cursorPos, setCursorPos] = useState<{ x: number; y: number }>({ x: 50, y: 45 }); // % inside screen
+  const [isTrackpadMoving, setIsTrackpadMoving] = useState(false);
   const lastTrackpadPointRef = useRef<{ x: number; y: number } | null>(null);
   const lastClickRef = useRef<{ time: number; targetId: string | null }>({ time: 0, targetId: null });
   const launchTimerRef = useRef<number | null>(null);
@@ -212,6 +250,21 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
       setToast((prev) => (prev === msg ? null : prev));
     }, 2200);
   }, []);
+
+  // Reload per-system persisted state when switching systems
+  useEffect(() => {
+    const saved = readSystemSavedWindows(system.id);
+    setOpenWindowIds(saved.openIds);
+    setActiveWindowId(saved.activeId);
+    setLocalFaceId(readSystemFaceIdEnabled(system.id));
+    setLocalFingerprint(readSystemFingerprintEnabled(system.id));
+    setSavedPassword(readSystemPassword(system.id));
+  }, [system.id]);
+
+  // Persist open & active windows automatically on every change
+  useEffect(() => {
+    saveSystemWindowsState(openWindowIds, activeWindowId, system.id);
+  }, [openWindowIds, activeWindowId, system.id]);
 
   useEffect(() => {
     if (!isRecording) {
@@ -225,12 +278,96 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
   useEffect(() => {
     return () => {
       if (launchTimerRef.current) window.clearTimeout(launchTimerRef.current);
+      if (recorderRef.current) {
+        recorderRef.current.cleanup();
+        recorderRef.current = null;
+      }
     };
   }, []);
+
+  const handleTakeScreenshot = useCallback(async () => {
+    if (!hasCapture) {
+      showToast('Screenshot requires macOS or Core i7+');
+      return;
+    }
+    const el = screenRef.current;
+    if (!el) return;
+    playCameraShutterSound(volume);
+    setScreenshotFlash(true);
+    window.setTimeout(() => setScreenshotFlash(false), 180);
+    try {
+      const result = await captureScreenToJpegBlob(el, {
+        ignoreControlCenter: false,
+        ignoreDynamicIsland: true,
+        scale: isMac ? 1.5 : 1.25,
+        jpegQuality: 0.9,
+      });
+      if (result?.blob) {
+        const url = URL.createObjectURL(result.blob);
+        triggerFileDownload(url, `${system.brand.toLowerCase()}-screenshot-${Date.now()}.jpg`);
+        window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+        showToast(`Screenshot saved (${system.brand} ${system.osName})`);
+        onTriggerNotification('Screenshot', `Captured on ${system.brand} (${system.processor}).`);
+      } else {
+        showToast('Screenshot already in progress');
+      }
+    } catch {
+      showToast('Unable to capture screenshot');
+    }
+  }, [hasCapture, isMac, onTriggerNotification, showToast, system.brand, system.osName, system.processor, volume]);
+
+  const handleToggleRecording = useCallback(() => {
+    if (!hasCapture) {
+      showToast('Screen Record requires macOS or Core i7+');
+      return;
+    }
+    if (isRecording) {
+      setIsRecording(false);
+      if (recorderRef.current) {
+        recorderRef.current.stop();
+        recorderRef.current = null;
+      }
+      showToast('Saving screen recording...');
+      return;
+    }
+    const el = screenRef.current;
+    if (!el) return;
+    try {
+      const handle = startSyntheticScreenRecorder(
+        el,
+        (blob, mimeType) => {
+          const ext = mimeType.includes('webm') ? 'webm' : 'mp4';
+          const url = URL.createObjectURL(blob);
+          triggerFileDownload(url, `${system.brand.toLowerCase()}-recording-${Date.now()}.${ext}`);
+          window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+          showToast('Screen recording saved');
+          onTriggerNotification('Screen Record', `Saved recording from ${system.brand}.`);
+        },
+        () => {
+          setIsRecording(false);
+          recorderRef.current = null;
+          showToast('Screen recording failed');
+        }
+      );
+      recorderRef.current = handle;
+      setIsRecording(true);
+      showToast('Screen recording started');
+    } catch {
+      showToast('Screen recording is not supported in this browser');
+    }
+  }, [hasCapture, isRecording, onTriggerNotification, showToast, system.brand]);
 
   const launchProgram = useCallback(
     (appId: string) => {
       setStartMenuOpen(false);
+      if (appId === 'screenshot') {
+        void handleTakeScreenshot();
+        return;
+      }
+      if (appId === 'screenrecord') {
+        handleToggleRecording();
+        return;
+      }
       const meta = ALL_DESKTOP_APPS.find((a) => a.id === appId);
       const name = meta?.name || appId;
       if (openWindowIds.includes(appId)) {
@@ -246,7 +383,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
         setLaunchingApp(null);
       }, ms);
     },
-    [openWindowIds, system.processor]
+    [handleTakeScreenshot, handleToggleRecording, openWindowIds, system.processor]
   );
 
   const closeWindow = useCallback((appId: string) => {
@@ -274,6 +411,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
   // Trackpad pointer handlers
   const handleTrackpadPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
+    setIsTrackpadMoving(true);
     lastTrackpadPointRef.current = { x: e.clientX, y: e.clientY };
   };
 
@@ -283,11 +421,11 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
     const dy = e.clientY - lastTrackpadPointRef.current.y;
     lastTrackpadPointRef.current = { x: e.clientX, y: e.clientY };
     const rect = screenRef.current?.getBoundingClientRect();
-    const scaleX = rect ? (100 / rect.width) * 1.9 : 0.25;
-    const scaleY = rect ? (100 / rect.height) * 1.9 : 0.35;
+    const scaleX = rect ? (100 / rect.width) * 2.15 : 0.25;
+    const scaleY = rect ? (100 / rect.height) * 2.15 : 0.35;
     setCursorPos((prev) => ({
-      x: Math.max(1, Math.min(98, prev.x + dx * scaleX)),
-      y: Math.max(1, Math.min(98, prev.y + dy * scaleY)),
+      x: Math.max(0.5, Math.min(98.5, prev.x + dx * scaleX)),
+      y: Math.max(0.5, Math.min(98.5, prev.y + dy * scaleY)),
     }));
   };
 
@@ -295,6 +433,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
+    setIsTrackpadMoving(false);
     lastTrackpadPointRef.current = null;
   };
 
@@ -422,8 +561,8 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
   // Unlock handler
   const handlePasswordUnlock = (e: React.FormEvent) => {
     e.preventDefault();
-    const savedPass = localStorage.getItem('ios_passcode') || '';
-    if (!savedPass || pinInput === savedPass || pinInput === '0000') {
+    const activePass = readSystemPassword(system.id) || localStorage.getItem('ios_passcode') || '';
+    if (!activePass || pinInput === activePass) {
       setIsLocked(false);
       setPinInput('');
       setLockError('');
@@ -450,22 +589,30 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
     }, 450);
   };
 
-  const handleTakeScreenshot = () => {
-    setScreenshotFlash(true);
-    window.setTimeout(() => setScreenshotFlash(false), 180);
-    showToast(`Screenshot saved (${system.brand} ${system.osName})`);
-    onTriggerNotification('Screenshot', `Captured on ${system.brand} (${system.processor}).`);
+  const handleSaveSystemPassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = passwordDraft.trim();
+    if (!trimmed) {
+      showToast('Enter a password first');
+      return;
+    }
+    if (passwordConfirm && passwordConfirm.trim() !== trimmed) {
+      showToast('Passwords do not match');
+      return;
+    }
+    setSystemPassword(trimmed, system.id);
+    setSavedPassword(trimmed);
+    setPasswordDraft('');
+    setPasswordConfirm('');
+    showToast('System password saved');
   };
 
-  const handleToggleRecording = () => {
-    if (isRecording) {
-      setIsRecording(false);
-      showToast('Screen recording saved');
-      onTriggerNotification('Screen Record', `Saved recording (${recordSeconds}s).`);
-    } else {
-      setIsRecording(true);
-      showToast('Screen recording started');
-    }
+  const handleRemoveSystemPassword = () => {
+    setSystemPassword('', system.id);
+    setSavedPassword('');
+    setPasswordDraft('');
+    setPasswordConfirm('');
+    showToast('System password removed');
   };
 
   const toggleTaskbarApp = (appId: string) => {
@@ -501,9 +648,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
           { id: 'general' as const, label: 'Controls & Capture', icon: <Wifi className="w-3.5 h-3.5" /> },
           { id: 'display' as const, label: 'Wallpapers (9)', icon: <ImageIcon className="w-3.5 h-3.5" /> },
           { id: 'taskbar' as const, label: 'Add to Taskbar', icon: <LayoutGrid className="w-3.5 h-3.5" /> },
-          ...(hasFaceIdHardware || hasFingerprintHardware
-            ? [{ id: 'biometrics' as const, label: 'Biometrics', icon: <Fingerprint className="w-3.5 h-3.5" /> }]
-            : []),
+          { id: 'biometrics' as const, label: 'Password & Security', icon: <KeyRound className="w-3.5 h-3.5" /> },
           { id: 'about' as const, label: 'System Specs', icon: <Cpu className="w-3.5 h-3.5" /> },
         ].map((item) => (
           <button
@@ -690,8 +835,8 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
                 Choose which apps stay pinned to the bottom {isMac ? 'Dock' : 'Taskbar'}.
               </p>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              {ALL_DESKTOP_APPS.map((app) => {
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+              {availableApps.map((app) => {
                 const pinned = taskbarApps.includes(app.id);
                 return (
                   <button
@@ -720,58 +865,126 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
           </div>
         )}
 
-        {settingsTab === 'biometrics' && (hasFaceIdHardware || hasFingerprintHardware) && (
-          <div className="space-y-3">
+        {settingsTab === 'biometrics' && (
+          <div className="space-y-4">
             <div>
-              <h3 className="text-sm font-black text-white">Biometric Security</h3>
+              <h3 className="text-sm font-black text-white">Password & Security</h3>
               <p className="text-[10px] text-zinc-400">
-                Manually activate the biometrics configured for this system.
+                Set a lock screen password for this {system.brand} and manage biometric unlock.
               </p>
             </div>
-            {hasFaceIdHardware && (
-              <div className="bg-zinc-900 border border-white/10 rounded-xl p-3 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <ScanFace className="w-5 h-5 text-sky-400" />
-                  <div>
-                    <div className="text-xs font-bold text-white">Face ID Unlock</div>
-                    <div className="text-[9.5px] text-zinc-400">Use camera face recognition on Lock Screen</div>
-                  </div>
+
+            <form
+              onSubmit={handleSaveSystemPassword}
+              className="bg-zinc-900 border border-white/10 rounded-xl p-3.5 space-y-2.5"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 text-amber-400" />
+                  <span className="text-xs font-bold text-white">Login Password</span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSystemFaceIdEnabled(!faceIdEnabled);
-                    showToast(`Face ID ${!faceIdEnabled ? 'enabled' : 'disabled'}`);
-                  }}
-                  className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase cursor-pointer ${
-                    faceIdEnabled ? 'bg-emerald-500 text-black' : 'bg-zinc-800 text-zinc-300'
+                <span
+                  className={`text-[9.5px] font-black uppercase ${
+                    savedPassword ? 'text-emerald-400' : 'text-zinc-400'
                   }`}
                 >
-                  {faceIdEnabled ? 'Active' : 'Activate'}
-                </button>
+                  {savedPassword ? 'Password Set' : 'No Password'}
+                </span>
               </div>
-            )}
-            {hasFingerprintHardware && (
-              <div className="bg-zinc-900 border border-white/10 rounded-xl p-3 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <Fingerprint className="w-5 h-5 text-emerald-400" />
-                  <div>
-                    <div className="text-xs font-bold text-white">Fingerprint Sensor</div>
-                    <div className="text-[9.5px] text-zinc-400">Instant zero-animation unlock (Samsung-style)</div>
-                  </div>
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="password"
+                  value={passwordDraft}
+                  onChange={(e) => setPasswordDraft(e.target.value)}
+                  placeholder={savedPassword ? 'New password' : 'Create password'}
+                  className="px-3 py-2 rounded-lg bg-black/50 border border-white/15 text-xs text-white outline-none focus:border-sky-400"
+                />
+                <input
+                  type="password"
+                  value={passwordConfirm}
+                  onChange={(e) => setPasswordConfirm(e.target.value)}
+                  placeholder="Confirm password"
+                  className="px-3 py-2 rounded-lg bg-black/50 border border-white/15 text-xs text-white outline-none focus:border-sky-400"
+                />
+              </div>
+              <div className="flex items-center gap-2 pt-0.5">
                 <button
-                  type="button"
-                  onClick={() => {
-                    setSystemFingerprintEnabled(!fingerprintEnabled);
-                    showToast(`Fingerprint ${!fingerprintEnabled ? 'enabled' : 'disabled'}`);
-                  }}
-                  className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase cursor-pointer ${
-                    fingerprintEnabled ? 'bg-emerald-500 text-black' : 'bg-zinc-800 text-zinc-300'
-                  }`}
+                  type="submit"
+                  className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold cursor-pointer"
                 >
-                  {fingerprintEnabled ? 'Active' : 'Activate'}
+                  Save Password
                 </button>
+                {savedPassword && (
+                  <button
+                    type="button"
+                    onClick={handleRemoveSystemPassword}
+                    className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-rose-600/80 text-zinc-200 hover:text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    Remove Password
+                  </button>
+                )}
+              </div>
+            </form>
+
+            {(hasFaceIdHardware || hasFingerprintHardware) && (
+              <div className="space-y-2.5">
+                <div className="text-[11px] font-black text-zinc-300 uppercase tracking-wider">
+                  Biometric Security
+                </div>
+                {hasFaceIdHardware && (
+                  <div className="bg-zinc-900 border border-white/10 rounded-xl p-3 flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <ScanFace className="w-5 h-5 text-sky-400" />
+                      <div>
+                        <div className="text-xs font-bold text-white">Face ID Unlock</div>
+                        <div className="text-[9.5px] text-zinc-400">
+                          Use camera face recognition on Lock Screen
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !localFaceId;
+                        setLocalFaceId(next);
+                        setSystemFaceIdEnabled(next, system.id);
+                        showToast(`Face ID ${next ? 'saved & enabled' : 'disabled'}`);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase cursor-pointer ${
+                        localFaceId ? 'bg-emerald-500 text-black' : 'bg-zinc-800 text-zinc-300'
+                      }`}
+                    >
+                      {localFaceId ? 'Active' : 'Activate'}
+                    </button>
+                  </div>
+                )}
+                {hasFingerprintHardware && (
+                  <div className="bg-zinc-900 border border-white/10 rounded-xl p-3 flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <Fingerprint className="w-5 h-5 text-emerald-400" />
+                      <div>
+                        <div className="text-xs font-bold text-white">Fingerprint Sensor</div>
+                        <div className="text-[9.5px] text-zinc-400">
+                          Instant zero-animation unlock (Samsung-style)
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !localFingerprint;
+                        setLocalFingerprint(next);
+                        setSystemFingerprintEnabled(next, system.id);
+                        showToast(`Fingerprint ${next ? 'saved & enabled' : 'disabled'}`);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase cursor-pointer ${
+                        localFingerprint ? 'bg-emerald-500 text-black' : 'bg-zinc-800 text-zinc-300'
+                      }`}
+                    >
+                      {localFingerprint ? 'Active' : 'Activate'}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -824,10 +1037,8 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
     if (appId === 'powerpoint') return <PowerPointApp />;
     if (appId === 'settings') return renderSettingsContent();
     return (
-      <div className="w-full h-full flex items-center justify-center bg-zinc-950 overflow-hidden">
-        <div className="w-full max-w-[440px] h-full overflow-hidden border-x border-white/10 bg-black flex flex-col">
-          {renderAppWindow(appId)}
-        </div>
+      <div className="w-full h-full bg-zinc-950 overflow-hidden flex flex-col">
+        {renderAppWindow(appId)}
       </div>
     );
   };
@@ -898,9 +1109,9 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
   ];
 
   return (
-    <div id="laptop_system_container" className="w-full max-w-[940px] mx-auto px-3 py-2 select-none flex flex-col items-center">
+    <div id="laptop_system_container" className="w-[min(96vw,1240px)] mx-auto px-2 py-2 select-none flex flex-col items-center">
       {/* Minimal external utility bar */}
-      <div className="w-full max-w-[820px] flex items-center justify-between mb-3 px-1">
+      <div className="w-full max-w-[1160px] flex items-center justify-between mb-3 px-1">
         <div className="flex items-center gap-2 text-[11px] text-zinc-300">
           <Monitor className="w-3.5 h-3.5 text-sky-400" />
           <span className="font-bold text-white">{system.brand}</span>
@@ -923,7 +1134,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
       </div>
 
       {/* Clamshell Display Lid (Matches user's reference photos) */}
-      <div className="w-full max-w-[780px] relative flex flex-col items-center">
+      <div className="w-full max-w-[1160px] relative flex flex-col items-center">
         {/* Subtle raised webcam lip on modern Lenovo / Win 11 models */}
         {!isClassicBezel && !isMac && (
           <div className="w-40 h-1.5 rounded-t-md bg-[#0c0d10] border-t border-x border-zinc-700/80 z-20 -mb-[1px] flex items-center justify-center">
@@ -972,9 +1183,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
               y: ((e.clientY - rect.top) / rect.height) * 100,
             });
           }}
-          className={`w-full aspect-[16/10] max-h-[540px] rounded-[8px] overflow-hidden relative bg-black ${
-            isMouseOnly ? 'cursor-none' : ''
-          }`}
+          className="w-full aspect-[16/9] max-h-[650px] min-h-[420px] rounded-[8px] overflow-hidden relative bg-black cursor-none"
         >
           {/* Screen Content Wrapper (pointer-events-none when Mouse Only so user MUST use trackpad mouse!) */}
           <div
@@ -1147,7 +1356,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
 
                 {/* Biometrics on Lock Screen — ONLY if added AND activated in Settings */}
                 <div className="flex items-center gap-3 pt-1">
-                  {hasFaceIdHardware && faceIdEnabled && (
+                  {hasFaceIdHardware && localFaceId && (
                     <button
                       type="button"
                       onClick={handleFaceIdUnlock}
@@ -1157,7 +1366,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
                       {isScanningFace ? 'Scanning...' : 'Face ID'}
                     </button>
                   )}
-                  {hasFingerprintHardware && fingerprintEnabled && (
+                  {hasFingerprintHardware && localFingerprint && (
                     <button
                       type="button"
                       onClick={handleInstantFingerprintUnlock}
@@ -1195,16 +1404,16 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
                   </div>
                 )}
 
-                {/* Desktop Surface — ALL apps shown simultaneously, NO horizontal scrolling */}
+                {/* Desktop Surface — ALL apps shown simultaneously; maximized apps fill entire area including behind taskbar */}
                 <div
-                  className="flex-1 min-h-0 relative overflow-hidden p-3"
+                  className="flex-1 min-h-0 relative overflow-hidden p-3 pb-14"
                   onClick={() => {
                     setSelectedIconId(null);
                     setStartMenuOpen(false);
                   }}
                 >
-                  <div className="w-full h-full grid grid-cols-7 sm:grid-cols-9 gap-x-2 gap-y-2.5 content-start">
-                    {ALL_DESKTOP_APPS.map((app) => {
+                  <div className="w-full h-full grid grid-cols-7 sm:grid-cols-10 gap-x-2 gap-y-2.5 content-start">
+                    {availableApps.map((app) => {
                       const isSel = selectedIconId === app.id;
                       return (
                         <button
@@ -1316,7 +1525,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
                         )}
                       </div>
 
-                      <div className="flex-1 min-h-0 overflow-hidden">
+                      <div className="flex-1 min-h-0 overflow-hidden pb-12 bg-zinc-950">
                         {renderWindowBody(activeWindowId)}
                       </div>
                     </div>
@@ -1325,15 +1534,15 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
                   {/* Windows Start Menu */}
                   {!isMac && startMenuOpen && (
                     <div
-                      className="absolute bottom-2 left-2 w-64 bg-zinc-900/95 backdrop-blur-xl border border-white/15 rounded-2xl p-3 shadow-2xl z-30 space-y-2"
+                      className="absolute bottom-12 left-2 w-72 bg-zinc-900/95 backdrop-blur-xl border border-white/15 rounded-2xl p-3 shadow-2xl z-30 space-y-2"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div className="text-[10px] font-black text-zinc-300 px-1 flex items-center justify-between">
                         <span>{system.osName}</span>
                         <span className="text-zinc-500">{system.profileName || phoneFirstName}</span>
                       </div>
-                      <div className="grid grid-cols-4 gap-1.5 max-h-48 overflow-y-auto">
-                        {ALL_DESKTOP_APPS.map((app) => (
+                      <div className="grid grid-cols-4 gap-1.5 max-h-56 overflow-y-auto">
+                        {availableApps.map((app) => (
                           <button
                             key={app.id}
                             type="button"
@@ -1370,77 +1579,80 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
                       </div>
                     </div>
                   )}
-                </div>
+                  {/* Persistent Bottom Taskbar / Dock — sits cleanly inside/over the open full-screen app */}
+                  <div className={`absolute bottom-0 inset-x-0 flex items-center gap-1.5 z-30 ${taskbarClass}`}>
+                    {!isMac && (
+                      <button
+                        type="button"
+                        onClick={() => setStartMenuOpen((v) => !v)}
+                        className="w-7 h-7 rounded-lg bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/40 flex items-center justify-center cursor-pointer shrink-0"
+                        title="Start Menu"
+                      >
+                        <LayoutGrid className="w-3.5 h-3.5 text-sky-300" />
+                      </button>
+                    )}
 
-                {/* Persistent Bottom Taskbar / Dock */}
-                <div className={`flex items-center gap-1.5 shrink-0 z-30 ${taskbarClass}`}>
-                  {!isMac && (
-                    <button
-                      type="button"
-                      onClick={() => setStartMenuOpen((v) => !v)}
-                      className="w-7 h-7 rounded-lg bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/40 flex items-center justify-center cursor-pointer shrink-0"
-                      title="Start Menu"
-                    >
-                      <LayoutGrid className="w-3.5 h-3.5 text-sky-300" />
-                    </button>
-                  )}
-
-                  <div className={`flex items-center gap-1 ${isMac ? '' : system.osName === 'Windows 11' ? 'justify-center' : 'flex-1'}`}>
-                    {taskbarApps.map((appId) => {
-                      const app = ALL_DESKTOP_APPS.find((a) => a.id === appId);
-                      if (!app) return null;
-                      const isOpen = openWindowIds.includes(appId);
-                      const isCurrent = activeWindowId === appId;
-                      return (
-                        <button
-                          key={appId}
-                          type="button"
-                          onClick={() => launchProgram(appId)}
-                          title={app.name}
-                          className={`relative w-8 h-8 rounded-lg flex items-center justify-center transition cursor-pointer ${
-                            isCurrent
-                              ? 'bg-white/25 ring-1 ring-white/50 scale-105'
-                              : 'hover:bg-white/15'
-                          }`}
-                        >
-                          <div className={`w-6 h-6 rounded-md bg-gradient-to-br ${app.accent} flex items-center justify-center`}>
-                            {getDesktopAppIcon(app.id, 'w-3.5 h-3.5 text-white')}
-                          </div>
-                          {isOpen && (
-                            <span
-                              className={`absolute -bottom-0.5 left-1/2 -translate-x-1/2 h-0.5 rounded-full ${
-                                isCurrent ? 'w-3 bg-sky-400' : 'w-1.5 bg-white/70'
-                              }`}
-                            />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {!isMac && (
-                    <div className="flex items-center gap-2 text-[9.5px] text-white/90 pl-2 shrink-0">
-                      <Wifi className={`w-3 h-3 ${wifiOn ? '' : 'opacity-30'}`} />
-                      <Volume2 className="w-3 h-3" />
-                      <div className="text-right leading-tight">
-                        <div className="font-bold">{clockStr}</div>
-                        <div className="text-[8px] text-white/60">{dateStr}</div>
-                      </div>
+                    <div className={`flex items-center gap-1 ${isMac ? '' : system.osName === 'Windows 11' ? 'justify-center' : 'flex-1'}`}>
+                      {taskbarApps.map((appId) => {
+                        if (!hasCapture && (appId === 'screenshot' || appId === 'screenrecord')) return null;
+                        const app = ALL_DESKTOP_APPS.find((a) => a.id === appId);
+                        if (!app) return null;
+                        const isOpen = openWindowIds.includes(appId);
+                        const isCurrent = activeWindowId === appId;
+                        const isRecActive = appId === 'screenrecord' && isRecording;
+                        return (
+                          <button
+                            key={appId}
+                            type="button"
+                            onClick={() => launchProgram(appId)}
+                            title={isRecActive ? `Stop Recording (${recordSeconds}s)` : app.name}
+                            className={`relative w-8 h-8 rounded-lg flex items-center justify-center transition cursor-pointer ${
+                              isRecActive
+                                ? 'bg-rose-600/40 ring-1 ring-rose-400 animate-pulse'
+                                : isCurrent
+                                  ? 'bg-white/25 ring-1 ring-white/50 scale-105'
+                                  : 'hover:bg-white/15'
+                            }`}
+                          >
+                            <div className={`w-6 h-6 rounded-md bg-gradient-to-br ${app.accent} flex items-center justify-center`}>
+                              {getDesktopAppIcon(app.id, 'w-3.5 h-3.5 text-white')}
+                            </div>
+                            {isOpen && (
+                              <span
+                                className={`absolute -bottom-0.5 left-1/2 -translate-x-1/2 h-0.5 rounded-full ${
+                                  isCurrent ? 'w-3 bg-sky-400' : 'w-1.5 bg-white/70'
+                                }`}
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
-                  )}
+
+                    {!isMac && (
+                      <div className="flex items-center gap-2 text-[9.5px] text-white/90 pl-2 shrink-0">
+                        <Wifi className={`w-3 h-3 ${wifiOn ? '' : 'opacity-30'}`} />
+                        <Volume2 className="w-3 h-3" />
+                        <div className="text-right leading-tight">
+                          <div className="font-bold">{clockStr}</div>
+                          <div className="text-[8px] text-white/60">{dateStr}</div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </>
             )}
           </div>
 
-          {/* Virtual Mouse Cursor Overlay */}
+          {/* Virtual Mouse Cursor Overlay — always visible & smoothly glides with trackpad */}
           <div
-            className="pointer-events-none absolute z-50 transition-none"
+            className="pointer-events-none absolute z-50"
             style={{
               left: `${cursorPos.x}%`,
               top: `${cursorPos.y}%`,
               transform: 'translate(-2px, -2px)',
-              display: isMouseOnly ? 'block' : 'none',
+              transition: isTrackpadMoving ? 'left 24ms linear, top 24ms linear' : 'left 45ms ease-out, top 45ms ease-out',
             }}
           >
             <MousePointer2 className="w-4 h-4 text-white fill-zinc-950 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]" />
@@ -1453,18 +1665,18 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
 
       {/* Realistic Dual-Hinge Barrel connecting lid directly to base deck */}
       <div
-        className="w-[774px] max-w-[99%] h-2.5 flex items-center justify-between px-12 rounded-b-sm shadow-inner -mt-[1px] z-10"
+        className="w-[1150px] max-w-[99%] h-2.5 flex items-center justify-between px-16 rounded-b-sm shadow-inner -mt-[1px] z-10"
         style={{ background: isClassicBezel ? '#141518' : 'linear-gradient(180deg, #090a0d 0%, #1f2228 100%)' }}
       >
-        <div className="w-16 h-1.5 rounded-full bg-black/70 border border-white/10" />
-        <div className="w-16 h-1.5 rounded-full bg-black/70 border border-white/10" />
+        <div className="w-20 h-1.5 rounded-full bg-black/70 border border-white/10" />
+        <div className="w-20 h-1.5 rounded-full bg-black/70 border border-white/10" />
       </div>
 
       {/* Angled Trapezoidal Clamshell Keyboard + Trackpad Deck (matches reference images) */}
       <div
         id="laptop_trackpad_deck"
-        className="w-full max-w-[780px] relative -mt-[3px]"
-        style={{ perspective: '560px' }}
+        className="w-full max-w-[1160px] relative -mt-[3px]"
+        style={{ perspective: '680px' }}
       >
         <div
           className={`w-full pt-3 pb-3 px-6 sm:px-9 rounded-b-[14px] rounded-t-[2px] border-t border-x ${colorMeta.frameBorder} shadow-[0_22px_40px_rgba(0,0,0,0.72)] flex flex-col gap-2.5 origin-top`}

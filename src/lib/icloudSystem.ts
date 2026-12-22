@@ -85,6 +85,7 @@ export interface ICloudDeviceSnapshot {
   shopitProducts: ShopitProduct[];
   polancoVehicleImages: Record<string, string[]>;
   uploadedPhotos?: { id: string; name: string; dataUrl: string; addedAt: string }[];
+  iosPhotos?: any;
   systemWallpaper?: string | null;
 }
 
@@ -112,12 +113,22 @@ export interface ResettableAppGroup {
   exactKeys: string[];
 }
 
+const SELECTIVE_RESET_LOCK_KEY = '__ios_selective_reset_in_progress';
+
 // Keys that belong to the global iCloud manager itself and must NEVER be wiped by reset/switch
 const GLOBAL_RESERVED_LS_KEYS = new Set<string>([
   ICLOUD_ACCOUNTS_KEY,
   ICLOUD_ACTIVE_ID_KEY,
   'simulatedTimeOffset',
+  'active_computer_system_v1',
+  SELECTIVE_RESET_LOCK_KEY,
 ]);
+
+function isGlobalReservedKey(k: string): boolean {
+  if (GLOBAL_RESERVED_LS_KEYS.has(k)) return true;
+  if (k.startsWith('computer_system_') || k.startsWith('comp_')) return true;
+  return false;
+}
 
 export const RESETTABLE_APP_GROUPS: ResettableAppGroup[] = [
   {
@@ -854,14 +865,18 @@ export async function applyPolancoCatalogUpdate(
 // PER-ICLOUD SNAPSHOT SAVE / RESTORE & SELECTIVE RESET ENGINE
 // =========================================================================
 
-export async function saveCurrentICloudSnapshot(): Promise<void> {
+export async function saveCurrentICloudSnapshot(forceAllow = false): Promise<void> {
+  if (!forceAllow && localStorage.getItem(SELECTIVE_RESET_LOCK_KEY) === '1') {
+    // Do NOT overwrite the outgoing phone's snapshot with post-wipe partial state!
+    return;
+  }
   const active = getActiveICloudAccount();
   await harvestCurrentAccountCatalogsToGlobal();
 
   const localStorageData: Record<string, string> = {};
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
-    if (!k || GLOBAL_RESERVED_LS_KEYS.has(k)) continue;
+    if (!k || isGlobalReservedKey(k)) continue;
     const v = localStorage.getItem(k);
     if (v !== null) localStorageData[k] = v;
   }
@@ -893,6 +908,7 @@ export async function saveCurrentICloudSnapshot(): Promise<void> {
 
   const uploadedPhotos =
     (await getHeavyItem<{ id: string; name: string; dataUrl: string; addedAt: string }[]>('ios_uploaded_photos')) || undefined;
+  const iosPhotos = (await getHeavyItem<any>('ios_photos')) || undefined;
   const systemWallpaper =
     (await getHeavyItem<string>('systemWallpaper')) ||
     localStorage.getItem('systemWallpaper') ||
@@ -905,10 +921,18 @@ export async function saveCurrentICloudSnapshot(): Promise<void> {
     shopitProducts,
     polancoVehicleImages,
     uploadedPhotos,
+    iosPhotos,
     systemWallpaper,
   };
 
   await setHeavyItem(`icloud_snapshot_${active.id}`, snapshot);
+
+  // Also back up directly under the active physical device ID so switching back ALWAYS finds its untouched data
+  const currentInv = readStorageInventoryLS();
+  const currentDev = currentInv.find((it) => isUsableStorageDevice(it) && it.isCurrentDevice);
+  if (currentDev?.id) {
+    await setHeavyItem(`device_snapshot_${currentDev.id}`, snapshot);
+  }
 }
 
 /**
@@ -992,8 +1016,15 @@ export async function executeSelectiveDeviceReset(
   keptAppIds: string[],
   options?: { excludeWallpaper?: boolean }
 ): Promise<void> {
-  // 1. Always archive current account & catalogs before wiping unselected apps
-  await saveCurrentICloudSnapshot();
+  // 1. Always archive current account & device FULL untouched snapshot BEFORE wiping unselected apps
+  await saveCurrentICloudSnapshot(true);
+
+  // 2. Lock snapshot writes while selective wipe is active so old phone snapshot can NEVER be overwritten by partial data
+  try {
+    localStorage.setItem(SELECTIVE_RESET_LOCK_KEY, '1');
+  } catch {
+    // ignore
+  }
 
   const filteredKept = options?.excludeWallpaper
     ? keptAppIds.filter((id) => id !== 'wallpaper')
@@ -1006,7 +1037,7 @@ export async function executeSelectiveDeviceReset(
   const keysToRemove: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
-    if (!k || GLOBAL_RESERVED_LS_KEYS.has(k)) continue;
+    if (!k || isGlobalReservedKey(k)) continue;
     const isKept = keptGroups.some((g) => keyMatchesAppGroup(k, g));
     if (!isKept) {
       keysToRemove.push(k);
@@ -1168,6 +1199,8 @@ export async function completeICloudSetupAndActivate(params: {
   const accounts = readICloudAccounts();
   writeICloudAccounts([newProfile, ...accounts]);
   localStorage.setItem(ICLOUD_ACTIVE_ID_KEY, newProfile.id);
+  // Safe to release selective-reset lock NOW that the active account points to the NEW phone
+  localStorage.removeItem(SELECTIVE_RESET_LOCK_KEY);
 
   if (params.avatarDataUrl) {
     await setHeavyItem(`icloud_avatar_${newProfile.id}`, params.avatarDataUrl);
@@ -1328,7 +1361,36 @@ export async function switchToActivatedStorageDevice(
 
   let activeProfile: ICloudAccountProfile | null = getActiveICloudAccount();
   if (targetAccountId && targetAccountId !== currentAccountId) {
-    activeProfile = await switchToICloudAccount(targetAccountId);
+    activeProfile = await switchToICloudAccount(targetAccountId, targetItem.id);
+  } else {
+    // Fallback: if switching between two devices sharing an account ID, restore device-level snapshot if saved
+    const devSnap = await getHeavyItem<ICloudDeviceSnapshot>(`device_snapshot_${targetItem.id}`);
+    if (devSnap) {
+      await saveCurrentICloudSnapshot(true);
+      const keysToClear: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && !isGlobalReservedKey(k)) keysToClear.push(k);
+      }
+      keysToClear.forEach((k) => localStorage.removeItem(k));
+      for (const [k, v] of Object.entries(devSnap.localStorageData || {})) {
+        if (!isGlobalReservedKey(k)) {
+          try {
+            localStorage.setItem(k, v);
+          } catch {}
+        }
+      }
+      await saveShopitProductsToIDB(Array.isArray(devSnap.shopitProducts) ? devSnap.shopitProducts : []);
+      if (Array.isArray(devSnap.uploadedPhotos)) {
+        await setHeavyItem('ios_uploaded_photos', devSnap.uploadedPhotos);
+      }
+      if (devSnap.iosPhotos !== undefined) {
+        await setHeavyItem('ios_photos', devSnap.iosPhotos);
+      }
+      if (devSnap.systemWallpaper) {
+        await setHeavyItem('systemWallpaper', devSnap.systemWallpaper);
+      }
+    }
   }
 
   const finalAccountId = getActiveICloudAccountId() || targetAccountId || activeProfile?.id || null;
@@ -1419,7 +1481,10 @@ export async function switchToActivatedStorageDevice(
 /**
  * Switches cleanly from the current iCloud account to another saved iCloud account.
  */
-export async function switchToICloudAccount(targetAccountId: string): Promise<ICloudAccountProfile | null> {
+export async function switchToICloudAccount(
+  targetAccountId: string,
+  preferredDeviceId?: string
+): Promise<ICloudAccountProfile | null> {
   const accounts = readICloudAccounts();
   const target = accounts.find((a) => a.id === targetAccountId);
   if (!target) return null;
@@ -1428,21 +1493,24 @@ export async function switchToICloudAccount(targetAccountId: string): Promise<IC
   if (currentId === targetAccountId) return target;
 
   // 1. Save full snapshot of current account
-  await saveCurrentICloudSnapshot();
+  await saveCurrentICloudSnapshot(true);
 
   // 2. Wipe all non-reserved localStorage keys
   const keysToClear: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
-    if (k && !GLOBAL_RESERVED_LS_KEYS.has(k)) keysToClear.push(k);
+    if (k && !isGlobalReservedKey(k)) keysToClear.push(k);
   }
   keysToClear.forEach((k) => localStorage.removeItem(k));
 
-  // 3. Restore target snapshot if available
-  const snapshot = await getHeavyItem<ICloudDeviceSnapshot>(`icloud_snapshot_${target.id}`);
+  // 3. Restore target snapshot (prefer account snapshot, fall back to device snapshot)
+  let snapshot = await getHeavyItem<ICloudDeviceSnapshot>(`icloud_snapshot_${target.id}`);
+  if (!snapshot && preferredDeviceId) {
+    snapshot = await getHeavyItem<ICloudDeviceSnapshot>(`device_snapshot_${preferredDeviceId}`);
+  }
   if (snapshot) {
     for (const [k, v] of Object.entries(snapshot.localStorageData || {})) {
-      if (!GLOBAL_RESERVED_LS_KEYS.has(k)) {
+      if (!isGlobalReservedKey(k)) {
         try {
           localStorage.setItem(k, v);
         } catch {
@@ -1460,6 +1528,9 @@ export async function switchToICloudAccount(targetAccountId: string): Promise<IC
     }
     if (Array.isArray(snapshot.uploadedPhotos)) {
       await setHeavyItem('ios_uploaded_photos', snapshot.uploadedPhotos);
+    }
+    if (snapshot.iosPhotos !== undefined) {
+      await setHeavyItem('ios_photos', snapshot.iosPhotos);
     }
     if (snapshot.systemWallpaper) {
       await setHeavyItem('systemWallpaper', snapshot.systemWallpaper);

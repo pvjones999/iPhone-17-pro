@@ -256,6 +256,8 @@ export const ALL_DESKTOP_APPS: DesktopAppMeta[] = [
   { id: 'calendar', name: 'Calendar', category: 'app', accent: 'from-red-500 to-rose-600' },
   { id: 'clock', name: 'Clock', category: 'app', accent: 'from-zinc-800 to-black' },
   { id: 'maps', name: 'Maps', category: 'app', accent: 'from-emerald-500 to-sky-500' },
+  { id: 'screenshot', name: 'Screenshot', shortName: 'Snap', category: 'system', accent: 'from-sky-500 to-indigo-600' },
+  { id: 'screenrecord', name: 'Screen Record', shortName: 'Record', category: 'system', accent: 'from-rose-500 to-red-700' },
   { id: 'settings', name: 'Settings', category: 'system', accent: 'from-zinc-500 to-zinc-700' },
 ];
 
@@ -393,37 +395,100 @@ export function setSystemWallpaper(style: string): void {
   window.dispatchEvent(new Event(SYSTEM_UPDATED_EVENT));
 }
 
-export function readSystemFaceIdEnabled(): boolean {
+export const SYSTEM_PASSWORD_KEY_PREFIX = 'computer_system_password_v1_';
+export const SYSTEM_WINDOWS_STATE_PREFIX = 'computer_system_windows_v1_';
+
+function activeSysSuffix(sysId?: string): string {
+  if (sysId) return sysId;
+  const active = readActiveSystemSpec();
+  return active?.id || active?.brand || 'default';
+}
+
+export function readSystemPassword(sysId?: string): string {
+  return localStorage.getItem(`${SYSTEM_PASSWORD_KEY_PREFIX}${activeSysSuffix(sysId)}`) || '';
+}
+
+export function setSystemPassword(password: string, sysId?: string): void {
+  const key = `${SYSTEM_PASSWORD_KEY_PREFIX}${activeSysSuffix(sysId)}`;
+  if (!password) {
+    localStorage.removeItem(key);
+  } else {
+    localStorage.setItem(key, password);
+  }
+  window.dispatchEvent(new Event(SYSTEM_UPDATED_EVENT));
+}
+
+export function readSystemFaceIdEnabled(sysId?: string): boolean {
+  const perKey = `${SYSTEM_FACEID_ENABLED_KEY}_${activeSysSuffix(sysId)}`;
+  const perVal = localStorage.getItem(perKey);
+  if (perVal !== null) return perVal === 'true';
   return localStorage.getItem(SYSTEM_FACEID_ENABLED_KEY) === 'true';
 }
 
-export function setSystemFaceIdEnabled(enabled: boolean): void {
+export function setSystemFaceIdEnabled(enabled: boolean, sysId?: string): void {
   localStorage.setItem(SYSTEM_FACEID_ENABLED_KEY, String(enabled));
+  localStorage.setItem(`${SYSTEM_FACEID_ENABLED_KEY}_${activeSysSuffix(sysId)}`, String(enabled));
   window.dispatchEvent(new Event(SYSTEM_UPDATED_EVENT));
 }
 
-export function readSystemFingerprintEnabled(): boolean {
+export function readSystemFingerprintEnabled(sysId?: string): boolean {
+  const perKey = `${SYSTEM_FINGERPRINT_ENABLED_KEY}_${activeSysSuffix(sysId)}`;
+  const perVal = localStorage.getItem(perKey);
+  if (perVal !== null) return perVal === 'true';
   return localStorage.getItem(SYSTEM_FINGERPRINT_ENABLED_KEY) === 'true';
 }
 
-export function setSystemFingerprintEnabled(enabled: boolean): void {
+export function setSystemFingerprintEnabled(enabled: boolean, sysId?: string): void {
   localStorage.setItem(SYSTEM_FINGERPRINT_ENABLED_KEY, String(enabled));
+  localStorage.setItem(`${SYSTEM_FINGERPRINT_ENABLED_KEY}_${activeSysSuffix(sysId)}`, String(enabled));
   window.dispatchEvent(new Event(SYSTEM_UPDATED_EVENT));
+}
+
+export function readSystemSavedWindows(sysId?: string): { openIds: string[]; activeId: string | null } {
+  try {
+    const raw = localStorage.getItem(`${SYSTEM_WINDOWS_STATE_PREFIX}${activeSysSuffix(sysId)}`);
+    if (!raw) return { openIds: [], activeId: null };
+    const parsed = JSON.parse(raw);
+    return {
+      openIds: Array.isArray(parsed?.openIds) ? parsed.openIds.filter((x: any) => typeof x === 'string') : [],
+      activeId: typeof parsed?.activeId === 'string' ? parsed.activeId : null,
+    };
+  } catch {
+    return { openIds: [], activeId: null };
+  }
+}
+
+export function saveSystemWindowsState(openIds: string[], activeId: string | null, sysId?: string): void {
+  try {
+    localStorage.setItem(
+      `${SYSTEM_WINDOWS_STATE_PREFIX}${activeSysSuffix(sysId)}`,
+      JSON.stringify({ openIds, activeId })
+    );
+  } catch {
+    // ignore quota error
+  }
 }
 
 export function useComputerSystemState() {
   const [activeSystem, setActive] = useState<ComputerSystemSpec | null>(readActiveSystemSpec);
   const [taskbarApps, setTaskbar] = useState<string[]>(readTaskbarApps);
   const [systemWallpaper, setWallpaper] = useState<string>(readSystemWallpaper);
-  const [faceIdEnabled, setFaceId] = useState<boolean>(readSystemFaceIdEnabled);
-  const [fingerprintEnabled, setFingerprint] = useState<boolean>(readSystemFingerprintEnabled);
+  const [faceIdEnabled, setFaceId] = useState<boolean>(() => {
+    const sys = readActiveSystemSpec();
+    return readSystemFaceIdEnabled(sys?.id);
+  });
+  const [fingerprintEnabled, setFingerprint] = useState<boolean>(() => {
+    const sys = readActiveSystemSpec();
+    return readSystemFingerprintEnabled(sys?.id);
+  });
 
   const sync = useCallback(() => {
-    setActive(readActiveSystemSpec());
+    const sys = readActiveSystemSpec();
+    setActive(sys);
     setTaskbar(readTaskbarApps());
     setWallpaper(readSystemWallpaper());
-    setFaceId(readSystemFaceIdEnabled());
-    setFingerprint(readSystemFingerprintEnabled());
+    setFaceId(readSystemFaceIdEnabled(sys?.id));
+    setFingerprint(readSystemFingerprintEnabled(sys?.id));
   }, []);
 
   useEffect(() => {

@@ -42,6 +42,8 @@ export const PaintApp: React.FC = () => {
     '#ffffff',
   ];
 
+const PAINT_CANVAS_KEY = 'comp_paint_canvas_v1';
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -49,7 +51,29 @@ export const PaintApp: React.FC = () => {
     if (!ctx) return;
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    try {
+      const saved = localStorage.getItem(PAINT_CANVAS_KEY);
+      if (saved) {
+        const img = new Image();
+        img.onload = () => {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        };
+        img.src = saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
   }, []);
+
+  const persistCanvas = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    try {
+      localStorage.setItem(PAINT_CANVAS_KEY, canvas.toDataURL('image/png'));
+    } catch {
+      // ignore quota errors
+    }
+  };
 
   const getPos = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -84,7 +108,10 @@ export const PaintApp: React.FC = () => {
   };
 
   const handleUp = () => {
-    drawingRef.current = false;
+    if (drawingRef.current) {
+      drawingRef.current = false;
+      persistCanvas();
+    }
   };
 
   const clearCanvas = () => {
@@ -93,6 +120,7 @@ export const PaintApp: React.FC = () => {
     if (!canvas || !ctx) return;
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    persistCanvas();
   };
 
   const exportPng = () => {
@@ -187,7 +215,7 @@ export const PaintApp: React.FC = () => {
           onPointerMove={handleMove}
           onPointerUp={handleUp}
           onPointerLeave={handleUp}
-          className="w-full h-full max-w-[920px] bg-white rounded-xl shadow-md border border-zinc-300 cursor-crosshair touch-none"
+          className="w-full h-full bg-white rounded-xl shadow-md border border-zinc-300 cursor-crosshair touch-none"
         />
       </div>
     </div>
@@ -206,14 +234,36 @@ interface VectorShape {
   label?: string;
 }
 
+const CORELDRAW_SHAPES_KEY = 'comp_coreldraw_shapes_v1';
+const DEFAULT_COREL_SHAPES: VectorShape[] = [
+  { id: 'v1', kind: 'rect', x: 80, y: 70, color: '#10b981' },
+  { id: 'v2', kind: 'circle', x: 240, y: 120, color: '#3b82f6' },
+];
+
 export const CorelDrawApp: React.FC = () => {
-  const [shapes, setShapes] = useState<VectorShape[]>([
-    { id: 'v1', kind: 'rect', x: 80, y: 70, color: '#10b981' },
-    { id: 'v2', kind: 'circle', x: 240, y: 120, color: '#3b82f6' },
-  ]);
+  const [shapes, setShapes] = useState<VectorShape[]>(() => {
+    try {
+      const saved = localStorage.getItem(CORELDRAW_SHAPES_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore parse errors
+    }
+    return DEFAULT_COREL_SHAPES;
+  });
   const [selectedColor, setSelectedColor] = useState('#10b981');
-  const [selectedId, setSelectedId] = useState<string | null>('v1');
+  const [selectedId, setSelectedId] = useState<string | null>(() => shapes[0]?.id || null);
   const [textDraft, setTextDraft] = useState('Brand Banner');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CORELDRAW_SHAPES_KEY, JSON.stringify(shapes));
+    } catch {
+      // ignore quota errors
+    }
+  }, [shapes]);
 
   const addShape = (kind: VectorShape['kind']) => {
     const id = 'v_' + Date.now();
