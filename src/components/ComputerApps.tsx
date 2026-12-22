@@ -21,6 +21,8 @@ import {
   PenTool,
 } from 'lucide-react';
 
+const PAINT_CANVAS_KEY = 'comp_paint_canvas_v1';
+
 // ==========================================
 // 1. PAINT APP (Interactive Canvas Drawing)
 // ==========================================
@@ -41,8 +43,6 @@ export const PaintApp: React.FC = () => {
     '#ec4899',
     '#ffffff',
   ];
-
-const PAINT_CANVAS_KEY = 'comp_paint_canvas_v1';
 
   useEffect(() => {
     const canvas = canvasRef.current;

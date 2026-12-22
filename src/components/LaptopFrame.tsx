@@ -235,12 +235,17 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
   const [screenshotFlash, setScreenshotFlash] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Virtual Mouse Cursor & Trackpad
+  // Virtual Mouse Cursor & Trackpad (move, double-tap to open, double-tap-and-hold to scroll)
   const screenRef = useRef<HTMLDivElement>(null);
   const recorderRef = useRef<SyntheticScreenRecorderHandle | null>(null);
-  const [cursorPos, setCursorPos] = useState<{ x: number; y: number }>({ x: 50, y: 45 }); // % inside screen
+  const [cursorPos, setCursorPos] = useState<{ x: number; y: number }>({ x: 50, y: 45 });
   const [isTrackpadMoving, setIsTrackpadMoving] = useState(false);
+  const [isTrackpadScrolling, setIsTrackpadScrolling] = useState(false);
   const lastTrackpadPointRef = useRef<{ x: number; y: number } | null>(null);
+  const trackpadDownPointRef = useRef<{ x: number; y: number } | null>(null);
+  const trackpadMovedDistRef = useRef<number>(0);
+  const lastTrackpadTapTimeRef = useRef<number>(0);
+  const trackpadScrollModeRef = useRef<boolean>(false);
   const lastClickRef = useRef<{ time: number; targetId: string | null }>({ time: 0, targetId: null });
   const launchTimerRef = useRef<number | null>(null);
 
@@ -408,37 +413,36 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
     [launchProgram]
   );
 
-  // Trackpad pointer handlers
-  const handleTrackpadPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.currentTarget.setPointerCapture(e.pointerId);
-    setIsTrackpadMoving(true);
-    lastTrackpadPointRef.current = { x: e.clientX, y: e.clientY };
-  };
+  const scrollElementUnderCursor = useCallback(
+    (dx: number, dy: number) => {
+      const screenEl = screenRef.current;
+      if (!screenEl) return;
+      const rect = screenEl.getBoundingClientRect();
+      const clientX = rect.left + (cursorPos.x / 100) * rect.width;
+      const clientY = rect.top + (cursorPos.y / 100) * rect.height;
 
-  const handleTrackpadPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!lastTrackpadPointRef.current) return;
-    const dx = e.clientX - lastTrackpadPointRef.current.x;
-    const dy = e.clientY - lastTrackpadPointRef.current.y;
-    lastTrackpadPointRef.current = { x: e.clientX, y: e.clientY };
-    const rect = screenRef.current?.getBoundingClientRect();
-    const scaleX = rect ? (100 / rect.width) * 2.15 : 0.25;
-    const scaleY = rect ? (100 / rect.height) * 2.15 : 0.35;
-    setCursorPos((prev) => ({
-      x: Math.max(0.5, Math.min(98.5, prev.x + dx * scaleX)),
-      y: Math.max(0.5, Math.min(98.5, prev.y + dy * scaleY)),
-    }));
-  };
-
-  const handleTrackpadPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
-    setIsTrackpadMoving(false);
-    lastTrackpadPointRef.current = null;
-  };
+      let node = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+      while (node && screenEl.contains(node)) {
+        const cs = window.getComputedStyle(node);
+        const canScrollY =
+          (cs.overflowY === 'auto' || cs.overflowY === 'scroll' || cs.overflowY === 'overlay') &&
+          node.scrollHeight > node.clientHeight + 1;
+        const canScrollX =
+          (cs.overflowX === 'auto' || cs.overflowX === 'scroll' || cs.overflowX === 'overlay') &&
+          node.scrollWidth > node.clientWidth + 1;
+        if (canScrollY || canScrollX) {
+          if (canScrollY) node.scrollTop -= dy * 1.9;
+          if (canScrollX) node.scrollLeft -= dx * 1.9;
+          return;
+        }
+        node = node.parentElement;
+      }
+    },
+    [cursorPos]
+  );
 
   const fireVirtualClickAtCursor = useCallback(
-    (isRightClick = false) => {
+    (isRightClick = false, forceOpenDesktopApp = false) => {
       const screenEl = screenRef.current;
       if (!screenEl) return;
       const rect = screenEl.getBoundingClientRect();
@@ -461,22 +465,96 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
         return;
       }
 
-      // Check if clicking a desktop icon via data attribute for reliable double-click
       const iconBtn = el.closest('[data-desktop-app-id]') as HTMLElement | null;
       if (iconBtn) {
         const appId = iconBtn.getAttribute('data-desktop-app-id');
         if (appId) {
-          handleDesktopIconPress(appId);
+          if (forceOpenDesktopApp) {
+            setSelectedIconId(appId);
+            launchProgram(appId);
+          } else {
+            handleDesktopIconPress(appId);
+          }
           return;
         }
       }
 
-      // Otherwise dispatch a real click to the underlying DOM element
       el.focus?.();
       el.click();
     },
-    [cursorPos, handleDesktopIconPress, showToast]
+    [cursorPos, handleDesktopIconPress, launchProgram, showToast]
   );
+
+  // Trackpad pointer handlers:
+  // - Single drag moves cursor smoothly
+  // - Double tap opens the app / clicks element under cursor
+  // - Double tap & hold + drag scrolls the view under the cursor
+  const handleTrackpadPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const now = Date.now();
+    const isSecondTap = now - lastTrackpadTapTimeRef.current < 340;
+    lastTrackpadPointRef.current = { x: e.clientX, y: e.clientY };
+    trackpadDownPointRef.current = { x: e.clientX, y: e.clientY };
+    trackpadMovedDistRef.current = 0;
+
+    if (isSecondTap) {
+      trackpadScrollModeRef.current = true;
+      setIsTrackpadScrolling(true);
+      setIsTrackpadMoving(false);
+    } else {
+      trackpadScrollModeRef.current = false;
+      setIsTrackpadScrolling(false);
+      setIsTrackpadMoving(true);
+    }
+  };
+
+  const handleTrackpadPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!lastTrackpadPointRef.current) return;
+    const dx = e.clientX - lastTrackpadPointRef.current.x;
+    const dy = e.clientY - lastTrackpadPointRef.current.y;
+    lastTrackpadPointRef.current = { x: e.clientX, y: e.clientY };
+    trackpadMovedDistRef.current += Math.hypot(dx, dy);
+
+    if (trackpadScrollModeRef.current) {
+      scrollElementUnderCursor(dx, dy);
+      return;
+    }
+
+    const rect = screenRef.current?.getBoundingClientRect();
+    const scaleX = rect ? (100 / rect.width) * 2.0 : 0.25;
+    const scaleY = rect ? (100 / rect.height) * 2.0 : 0.35;
+    setCursorPos((prev) => ({
+      x: Math.max(0.5, Math.min(98.5, prev.x + dx * scaleX)),
+      y: Math.max(0.5, Math.min(98.5, prev.y + dy * scaleY)),
+    }));
+  };
+
+  const handleTrackpadPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    const wasScrollMode = trackpadScrollModeRef.current;
+    const moved = trackpadMovedDistRef.current;
+
+    trackpadScrollModeRef.current = false;
+    setIsTrackpadScrolling(false);
+    setIsTrackpadMoving(false);
+    lastTrackpadPointRef.current = null;
+    trackpadDownPointRef.current = null;
+
+    if (moved < 9) {
+      if (wasScrollMode) {
+        // Quick double-tap -> immediately open desktop app or click element under cursor
+        lastTrackpadTapTimeRef.current = 0;
+        fireVirtualClickAtCursor(false, true);
+      } else {
+        // Record first tap timestamp for upcoming double-tap or double-tap-and-hold scroll
+        lastTrackpadTapTimeRef.current = Date.now();
+      }
+    } else if (wasScrollMode) {
+      lastTrackpadTapTimeRef.current = 0;
+    }
+  };
 
   // Setup Wizard Actions
   const handleContinueFromPhone = () => {
@@ -835,7 +913,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
                 Choose which apps stay pinned to the bottom {isMac ? 'Dock' : 'Taskbar'}.
               </p>
             </div>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {availableApps.map((app) => {
                 const pinned = taskbarApps.includes(app.id);
                 return (
@@ -1109,9 +1187,9 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
   ];
 
   return (
-    <div id="laptop_system_container" className="w-[min(96vw,1240px)] mx-auto px-2 py-2 select-none flex flex-col items-center">
+    <div id="laptop_system_container" className="w-full max-w-[940px] mx-auto px-3 py-2 select-none flex flex-col items-center">
       {/* Minimal external utility bar */}
-      <div className="w-full max-w-[1160px] flex items-center justify-between mb-3 px-1">
+      <div className="w-full max-w-[820px] flex items-center justify-between mb-3 px-1">
         <div className="flex items-center gap-2 text-[11px] text-zinc-300">
           <Monitor className="w-3.5 h-3.5 text-sky-400" />
           <span className="font-bold text-white">{system.brand}</span>
@@ -1134,7 +1212,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
       </div>
 
       {/* Clamshell Display Lid (Matches user's reference photos) */}
-      <div className="w-full max-w-[1160px] relative flex flex-col items-center">
+      <div className="w-full max-w-[780px] relative flex flex-col items-center">
         {/* Subtle raised webcam lip on modern Lenovo / Win 11 models */}
         {!isClassicBezel && !isMac && (
           <div className="w-40 h-1.5 rounded-t-md bg-[#0c0d10] border-t border-x border-zinc-700/80 z-20 -mb-[1px] flex items-center justify-center">
@@ -1183,7 +1261,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
               y: ((e.clientY - rect.top) / rect.height) * 100,
             });
           }}
-          className="w-full aspect-[16/9] max-h-[650px] min-h-[420px] rounded-[8px] overflow-hidden relative bg-black cursor-none"
+          className="w-full aspect-[16/10] max-h-[540px] rounded-[8px] overflow-hidden relative bg-black cursor-none"
         >
           {/* Screen Content Wrapper (pointer-events-none when Mouse Only so user MUST use trackpad mouse!) */}
           <div
@@ -1404,7 +1482,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
                   </div>
                 )}
 
-                {/* Desktop Surface — ALL apps shown simultaneously; maximized apps fill entire area including behind taskbar */}
+                {/* Desktop Surface — ALL apps shown simultaneously; maximized apps extend edge-to-edge to bezels including behind taskbar */}
                 <div
                   className="flex-1 min-h-0 relative overflow-hidden p-3 pb-14"
                   onClick={() => {
@@ -1412,7 +1490,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
                     setStartMenuOpen(false);
                   }}
                 >
-                  <div className="w-full h-full grid grid-cols-7 sm:grid-cols-10 gap-x-2 gap-y-2.5 content-start">
+                  <div className="w-full h-full grid grid-cols-7 sm:grid-cols-9 gap-x-2 gap-y-2.5 content-start">
                     {availableApps.map((app) => {
                       const isSel = selectedIconId === app.id;
                       return (
@@ -1525,7 +1603,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
                         )}
                       </div>
 
-                      <div className="flex-1 min-h-0 overflow-hidden pb-12 bg-zinc-950">
+                      <div className="flex-1 min-h-0 overflow-hidden pb-14 bg-zinc-950">
                         {renderWindowBody(activeWindowId)}
                       </div>
                     </div>
@@ -1534,14 +1612,14 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
                   {/* Windows Start Menu */}
                   {!isMac && startMenuOpen && (
                     <div
-                      className="absolute bottom-12 left-2 w-72 bg-zinc-900/95 backdrop-blur-xl border border-white/15 rounded-2xl p-3 shadow-2xl z-30 space-y-2"
+                      className="absolute bottom-14 left-2 w-64 bg-zinc-900/95 backdrop-blur-xl border border-white/15 rounded-2xl p-3 shadow-2xl z-30 space-y-2"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div className="text-[10px] font-black text-zinc-300 px-1 flex items-center justify-between">
                         <span>{system.osName}</span>
                         <span className="text-zinc-500">{system.profileName || phoneFirstName}</span>
                       </div>
-                      <div className="grid grid-cols-4 gap-1.5 max-h-56 overflow-y-auto">
+                      <div className="grid grid-cols-4 gap-1.5 max-h-48 overflow-y-auto">
                         {availableApps.map((app) => (
                           <button
                             key={app.id}
@@ -1647,6 +1725,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
 
           {/* Virtual Mouse Cursor Overlay — always visible & smoothly glides with trackpad */}
           <div
+            data-capture-ignore="true"
             className="pointer-events-none absolute z-50"
             style={{
               left: `${cursorPos.x}%`,
@@ -1665,18 +1744,18 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
 
       {/* Realistic Dual-Hinge Barrel connecting lid directly to base deck */}
       <div
-        className="w-[1150px] max-w-[99%] h-2.5 flex items-center justify-between px-16 rounded-b-sm shadow-inner -mt-[1px] z-10"
+        className="w-[774px] max-w-[99%] h-2.5 flex items-center justify-between px-12 rounded-b-sm shadow-inner -mt-[1px] z-10"
         style={{ background: isClassicBezel ? '#141518' : 'linear-gradient(180deg, #090a0d 0%, #1f2228 100%)' }}
       >
-        <div className="w-20 h-1.5 rounded-full bg-black/70 border border-white/10" />
-        <div className="w-20 h-1.5 rounded-full bg-black/70 border border-white/10" />
+        <div className="w-16 h-1.5 rounded-full bg-black/70 border border-white/10" />
+        <div className="w-16 h-1.5 rounded-full bg-black/70 border border-white/10" />
       </div>
 
       {/* Angled Trapezoidal Clamshell Keyboard + Trackpad Deck (matches reference images) */}
       <div
         id="laptop_trackpad_deck"
-        className="w-full max-w-[1160px] relative -mt-[3px]"
-        style={{ perspective: '680px' }}
+        className="w-full max-w-[780px] relative -mt-[3px]"
+        style={{ perspective: '560px' }}
       >
         <div
           className={`w-full pt-3 pb-3 px-6 sm:px-9 rounded-b-[14px] rounded-t-[2px] border-t border-x ${colorMeta.frameBorder} shadow-[0_22px_40px_rgba(0,0,0,0.72)] flex flex-col gap-2.5 origin-top`}
@@ -1723,16 +1802,16 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
               onPointerDown={handleTrackpadPointerDown}
               onPointerMove={handleTrackpadPointerMove}
               onPointerUp={handleTrackpadPointerUp}
-              onDoubleClick={() => fireVirtualClickAtCursor(false)}
+              onDoubleClick={() => fireVirtualClickAtCursor(false, true)}
               className={`relative rounded-lg border shadow-inner touch-none flex flex-col justify-end overflow-hidden transition cursor-crosshair ${trackpadSurface} ${
                 isClassicBezel ? 'w-[34%] h-[68px]' : 'w-[42%] h-[82px]'
               }`}
-              title="Drag to move cursor • Double-tap or click bottom zones"
+              title="Drag to move • Double-tap to open • Double-tap & hold to scroll"
             >
-              {/* Subtle top hint only when mouse-only so user knows trackpad is live */}
-              {isMouseOnly && (
-                <div className="flex-1 flex items-center justify-center text-[8px] font-bold uppercase tracking-wider opacity-60 pointer-events-none">
-                  Trackpad Active
+              {/* Subtle status hint on trackpad */}
+              {(isTrackpadScrolling || isMouseOnly) && (
+                <div className="flex-1 flex items-center justify-center text-[8px] font-bold uppercase tracking-wider opacity-65 pointer-events-none">
+                  {isTrackpadScrolling ? 'Scrolling...' : 'Trackpad Active'}
                 </div>
               )}
 
