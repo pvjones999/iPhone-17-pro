@@ -14,6 +14,8 @@ import {
   Coins,
   RefreshCw,
   ChevronRight,
+  ChevronDown,
+  Banknote,
   AlertCircle,
   User
 } from 'lucide-react';
@@ -136,6 +138,8 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
   });
 
   // Navigation / Modal States
+  const [activeTab, setActiveTab] = useState<'home' | 'trade' | 'predict' | 'explore'>('home');
+  const [predictionDir, setPredictionDir] = useState<null | 'up' | 'down'>(null);
   const [activeModal, setActiveModal] = useState<
     null | 'receive' | 'send-choice' | 'send-btc' | 'send-polynational' | 'settings'
   >(null);
@@ -205,7 +209,10 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
   const liveUsdBalance = btcBalance * btcPrice;
   const priceDelta = btcPrice - prevPrice;
   const priceDeltaPct = prevPrice > 0 ? (priceDelta / prevPrice) * 100 : 0;
+  const balanceUsdDelta = btcBalance * priceDelta;
   const isPriceUp = priceDelta >= 0;
+  const formattedDeltaUsd = `${balanceUsdDelta >= 0 ? '+' : '-'}$${formatUsd(Math.abs(balanceUsdDelta))}`;
+  const formattedDeltaPct = `${priceDeltaPct >= 0 ? '+' : ''}${priceDeltaPct.toFixed(2)}%`;
 
   const currentPolynationalUsd = useMemo(() => {
     try {
@@ -575,14 +582,16 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
 
   const isDark = theme === 'dark';
 
-  // Surface tokens (60-30-10 color discipline with WCAG AA contrast)
-  const bgCanvas = isDark ? 'bg-[#0B0E14] text-zinc-100' : 'bg-[#F8FAFC] text-slate-900';
-  const surfaceCard = isDark ? 'bg-[#141923] border-zinc-800/90' : 'bg-white border-slate-200 shadow-xs';
-  const surfaceMuted = isDark ? 'bg-[#1B2230] border-zinc-800' : 'bg-slate-100 border-slate-200';
+  // Surface tokens matching screenshot's pure obsidian & soft charcoal cards
+  const bgCanvas = isDark ? 'bg-[#000000] text-white' : 'bg-[#F8FAFC] text-slate-900';
+  const surfaceCard = isDark
+    ? 'bg-[#161618] border-white/[0.06]'
+    : 'bg-white border-slate-200 shadow-xs';
+  const surfaceMuted = isDark ? 'bg-[#1E1E22] border-white/[0.08]' : 'bg-slate-100 border-slate-200';
   const textMuted = isDark ? 'text-zinc-400' : 'text-slate-500';
-  const dividerClass = isDark ? 'border-zinc-800/80' : 'border-slate-200';
+  const dividerClass = isDark ? 'border-white/[0.08]' : 'border-slate-200';
   const inputClass = isDark
-    ? 'bg-[#0E131B] border-zinc-700/80 text-white placeholder:text-zinc-500 focus:border-amber-500'
+    ? 'bg-[#0C0C0E] border-zinc-700/80 text-white placeholder:text-zinc-500 focus:border-amber-500'
     : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400 focus:border-amber-500';
 
   const receiveConvertedText = useMemo(() => {
@@ -614,216 +623,490 @@ export const BTCgoApp: React.FC<BTCgoAppProps> = ({
       id="btcgo_app_container"
       className={`flex flex-col h-full w-full ${bgCanvas} font-sans select-none relative overflow-hidden transition-colors duration-200`}
     >
-      {/* Top Bar */}
-      <header
-        className={`px-4 pt-12 pb-3 flex items-center justify-between border-b ${dividerClass} shrink-0`}
-      >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-amber-600 via-amber-500 to-yellow-400 flex items-center justify-center shadow-sm border border-amber-300/40 shrink-0">
-            <span className="text-black font-black text-sm leading-none">₿</span>
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-base font-extrabold tracking-tight leading-none truncate">BTCgo</h1>
-            <p className={`text-[11px] truncate mt-0.5 ${textMuted}`}>{userName}</p>
-          </div>
-        </div>
-
+      {/* Top Pill Navigation Bar (matching attached screenshot) */}
+      <header className="px-4 pt-12 pb-3 flex items-center gap-2 shrink-0 overflow-x-auto scrollbar-none">
         <button
           id="btcgo_open_settings_btn"
+          type="button"
           onClick={() => {
             setNameDraft(userName);
             setActiveModal('settings');
           }}
-          className={`min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center transition active:scale-95 cursor-pointer ${
-            isDark ? 'hover:bg-zinc-800 text-zinc-300' : 'hover:bg-slate-200/70 text-slate-700'
+          className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition active:scale-95 cursor-pointer border ${
+            isDark
+              ? 'bg-[#1B1B1E] border-white/10 text-zinc-200 hover:bg-[#26262B]'
+              : 'bg-slate-200 border-slate-300 text-slate-700 hover:bg-slate-300'
           }`}
           aria-label="Wallet Settings"
+          title="Wallet Settings"
         >
-          <Settings className="w-5 h-5" />
+          <User className="w-5 h-5" />
         </button>
+
+        {(
+          [
+            { id: 'home', label: 'Home' },
+            { id: 'trade', label: 'Trade' },
+            { id: 'predict', label: 'Predict' },
+            { id: 'explore', label: 'Explore' },
+          ] as const
+        ).map(tab => {
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              id={`btcgo_tab_${tab.id}`}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`h-10 px-4 rounded-full text-[13px] font-semibold whitespace-nowrap shrink-0 transition active:scale-95 cursor-pointer border ${
+                isActive
+                  ? isDark
+                    ? 'bg-white text-black border-white'
+                    : 'bg-slate-900 text-white border-slate-900'
+                  : isDark
+                    ? 'bg-[#141416] text-zinc-200 border-white/[0.08] hover:bg-[#1E1E22]'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
       </header>
 
-      {/* Main Scrollable Dashboard */}
-      <div className="flex-1 overflow-y-auto px-4 pt-4 pb-8 space-y-5 scrollbar-none">
-        {/* Dominant Focal Anchor: Total Balance Card */}
-        <section className={`rounded-3xl border p-5 space-y-4 ${surfaceCard}`}>
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <p className={`text-xs font-medium ${textMuted}`}>Total Balance</p>
-              <div className="mt-1.5 flex items-baseline gap-1.5">
-                <span
-                  id="btcgo_total_btc_balance"
-                  className="text-2xl font-extrabold tracking-tight font-mono tabular-nums"
-                >
-                  {formatBtc(btcBalance)}
-                </span>
-                <span className="text-xs font-bold text-amber-500">BTC</span>
-              </div>
-              <p
-                id="btcgo_total_usd_balance"
-                className={`text-base font-semibold font-mono tabular-nums mt-1 ${
-                  isDark ? 'text-zinc-300' : 'text-slate-700'
+      {/* Main Scrollable Content */}
+      <div className="flex-1 overflow-y-auto px-4 pt-3 pb-8 space-y-5 scrollbar-none">
+        {activeTab === 'home' && (
+          <>
+            {/* Account Header + Hero Balance */}
+            <section className="space-y-1.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setNameDraft(userName);
+                  setActiveModal('settings');
+                }}
+                className={`inline-flex items-center gap-1 text-[14px] font-semibold cursor-pointer active:opacity-70 transition ${
+                  isDark ? 'text-zinc-200' : 'text-slate-700'
                 }`}
               >
-                ${formatUsd(liveUsdBalance)} USD
-              </p>
-            </div>
-          </div>
+                <span>Account 1</span>
+                <ChevronDown className="w-4 h-4 opacity-80" />
+              </button>
 
-          {/* Live Market Price Row + Sparkline */}
-          <div className={`pt-3.5 border-t ${dividerClass} flex items-center justify-between gap-3`}>
-            <div>
-              <span className={`text-[11px] font-medium block ${textMuted}`}>Bitcoin Market Price</span>
-              <div className="flex items-center gap-2 mt-0.5">
+              <h1
+                id="btcgo_total_usd_balance"
+                className="text-[44px] leading-[1.06] font-bold tracking-tight tabular-nums"
+              >
+                ${formatUsd(liveUsdBalance)}
+              </h1>
+
+              <div className="flex items-center gap-2 pt-0.5">
                 <span
-                  id="btcgo_live_price"
-                  className="text-sm font-bold font-mono tabular-nums"
-                >
-                  ${formatUsd(btcPrice)}
-                </span>
-                <span
-                  className={`inline-flex items-center gap-0.5 text-[11px] font-mono font-semibold tabular-nums ${
-                    isPriceUp ? 'text-emerald-500' : 'text-rose-500'
+                  className={`text-[14px] font-semibold tabular-nums ${
+                    isDark ? 'text-zinc-100' : 'text-slate-800'
                   }`}
                 >
-                  {isPriceUp ? (
-                    <TrendingUp className="w-3 h-3" />
-                  ) : (
-                    <TrendingDown className="w-3 h-3" />
-                  )}
-                  {isPriceUp ? '+' : ''}
-                  {priceDeltaPct.toFixed(2)}%
+                  {formattedDeltaUsd}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[12px] font-bold tabular-nums ${
+                    priceDelta === 0
+                      ? isDark
+                        ? 'bg-[#2C2C30] text-zinc-200'
+                        : 'bg-slate-200 text-slate-700'
+                      : isPriceUp
+                        ? 'bg-emerald-500/20 text-emerald-400'
+                        : 'bg-rose-500/20 text-rose-400'
+                  }`}
+                >
+                  {formattedDeltaPct}
                 </span>
               </div>
-            </div>
+            </section>
 
-            <svg
-              width="104"
-              height="32"
-              viewBox="0 0 120 32"
-              className="shrink-0 overflow-visible"
-              aria-hidden="true"
+            {/* Cash Row Card */}
+            <button
+              id="btcgo_cash_card_btn"
+              type="button"
+              onClick={() => {
+                setPolyError('');
+                setActiveModal('send-polynational');
+              }}
+              className={`w-full rounded-[22px] border px-4 py-4 flex items-center justify-between transition active:scale-[0.99] cursor-pointer ${surfaceCard}`}
             >
-              <polyline
-                fill="none"
-                stroke={isPriceUp ? '#10b981' : '#f43f5e'}
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                points={sparklinePoints}
-              />
-            </svg>
-          </div>
-        </section>
-
-        {/* Primary Actions: Large Send & Receive Buttons */}
-        <section className="grid grid-cols-2 gap-3">
-          <button
-            id="btcgo_send_btn"
-            onClick={() => setActiveModal('send-choice')}
-            className="min-h-[52px] rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-sm flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition cursor-pointer"
-          >
-            <ArrowUpRight className="w-5 h-5" />
-            <span>Send</span>
-          </button>
-
-          <button
-            id="btcgo_receive_btn"
-            onClick={() => {
-              setReceiveError('');
-              setReceiveAddress(generateBtcAddress());
-              setActiveModal('receive');
-            }}
-            className={`min-h-[52px] rounded-2xl border font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition cursor-pointer ${
-              isDark
-                ? 'bg-[#1B2230] hover:bg-[#232C3D] border-zinc-700 text-white'
-                : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-900 shadow-xs'
-            }`}
-          >
-            <ArrowDownLeft className="w-5 h-5 text-emerald-500" />
-            <span>Receive</span>
-          </button>
-        </section>
-
-        {/* Transaction History */}
-        <section className="space-y-2.5">
-          <div className="flex items-center justify-between px-1">
-            <h2 className="text-sm font-bold tracking-tight">Transaction History</h2>
-            <span className={`text-xs font-mono tabular-nums ${textMuted}`}>
-              {transactions.length} {transactions.length === 1 ? 'entry' : 'entries'}
-            </span>
-          </div>
-
-          {transactions.length === 0 ? (
-            <div className={`rounded-2xl border p-6 text-center space-y-2 ${surfaceCard}`}>
-              <div className="w-10 h-10 rounded-full bg-amber-500/10 text-amber-500 flex items-center justify-center mx-auto">
-                <Coins className="w-5 h-5" />
+              <div className="flex items-center gap-3">
+                <div
+                  className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+                    isDark ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-800'
+                  }`}
+                >
+                  <Banknote className="w-5 h-5" />
+                </div>
+                <span className="text-[16px] font-bold tracking-tight">Cash</span>
               </div>
-              <p className="text-xs font-semibold">No transactions yet</p>
-              <p className={`text-[11px] leading-relaxed ${textMuted}`}>
-                Tap Receive to deposit Bitcoin into your BTCgo wallet.
-              </p>
-            </div>
-          ) : (
-            <div className={`rounded-2xl border divide-y overflow-hidden ${surfaceCard} ${dividerClass}`}>
-              {transactions.map(tx => {
-                const isIncoming = tx.direction === 'incoming';
-                return (
-                  <button
-                    key={tx.id}
-                    onClick={() => setSelectedTx(tx)}
-                    className={`w-full text-left px-3.5 py-3 flex items-center justify-between gap-3 transition cursor-pointer ${
-                      isDark ? 'hover:bg-white/[0.03]' : 'hover:bg-slate-50'
+              <span className="text-[16px] font-bold tabular-nums">$0.00</span>
+            </button>
+
+            {/* Tokens Section (BTC instead of USDT) */}
+            <section className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setActiveTab('trade')}
+                className="inline-flex items-center gap-1 text-[20px] font-bold tracking-tight cursor-pointer active:opacity-75"
+              >
+                <span>Tokens</span>
+                <ChevronRight className="w-5 h-5 opacity-75" />
+              </button>
+
+              <button
+                id="btcgo_btc_token_row"
+                type="button"
+                onClick={() => setActiveTab('trade')}
+                className={`w-full rounded-[22px] border px-4 py-4 flex items-center justify-between gap-3 text-left transition active:scale-[0.99] cursor-pointer ${surfaceCard}`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-full bg-[#F7931A] flex items-center justify-center shrink-0 shadow-sm">
+                    <span className="text-white font-black text-xl leading-none">₿</span>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[16px] font-bold leading-tight">BTC</p>
+                    <p
+                      id="btcgo_total_btc_balance"
+                      className={`text-[12.5px] font-medium tabular-nums truncate mt-0.5 ${textMuted}`}
+                    >
+                      {btcBalance.toFixed(5)} BTC
+                    </p>
+                  </div>
+                </div>
+
+                <div className="text-right shrink-0">
+                  <p className="text-[16px] font-bold tabular-nums leading-tight">
+                    ${formatUsd(liveUsdBalance)}
+                  </p>
+                  <p
+                    className={`text-[12.5px] font-medium tabular-nums mt-0.5 ${
+                      priceDelta === 0
+                        ? textMuted
+                        : isPriceUp
+                          ? isDark
+                            ? 'text-zinc-200'
+                            : 'text-emerald-600'
+                          : 'text-rose-400'
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                          isIncoming
-                            ? 'bg-emerald-500/15 text-emerald-500'
-                            : 'bg-rose-500/15 text-rose-500'
+                    {formattedDeltaUsd}
+                  </p>
+                </div>
+              </button>
+            </section>
+
+            {/* Quick Send & Receive Actions */}
+            <section className="grid grid-cols-2 gap-3 pt-1">
+              <button
+                id="btcgo_receive_btn"
+                type="button"
+                onClick={() => {
+                  setReceiveError('');
+                  setReceiveAddress(generateBtcAddress());
+                  setActiveModal('receive');
+                }}
+                className={`min-h-[48px] rounded-full border font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition cursor-pointer ${
+                  isDark
+                    ? 'bg-[#161618] hover:bg-[#202024] border-white/10 text-white'
+                    : 'bg-white hover:bg-slate-50 border-slate-300 text-slate-900 shadow-xs'
+                }`}
+              >
+                <ArrowDownLeft className="w-4 h-4 text-emerald-400" />
+                <span>Receive</span>
+              </button>
+
+              <button
+                id="btcgo_send_btn"
+                type="button"
+                onClick={() => setActiveModal('send-choice')}
+                className={`min-h-[48px] rounded-full font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition cursor-pointer ${
+                  isDark
+                    ? 'bg-white hover:bg-zinc-200 text-black'
+                    : 'bg-slate-900 hover:bg-slate-800 text-white'
+                }`}
+              >
+                <ArrowUpRight className="w-4 h-4" />
+                <span>Send</span>
+              </button>
+            </section>
+
+            {/* Recent Activity Preview */}
+            {transactions.length > 0 && (
+              <section className="space-y-2 pt-1">
+                <div className="flex items-center justify-between px-0.5">
+                  <h2 className="text-[14px] font-bold tracking-tight">Recent Activity</h2>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('explore')}
+                    className={`text-[12px] font-semibold cursor-pointer ${textMuted} hover:text-white`}
+                  >
+                    See all
+                  </button>
+                </div>
+                <div className={`rounded-[22px] border divide-y overflow-hidden ${surfaceCard} ${dividerClass}`}>
+                  {transactions.slice(0, 3).map(tx => {
+                    const isIncoming = tx.direction === 'incoming';
+                    return (
+                      <button
+                        key={tx.id}
+                        type="button"
+                        onClick={() => setSelectedTx(tx)}
+                        className={`w-full text-left px-4 py-3 flex items-center justify-between gap-3 transition cursor-pointer ${
+                          isDark ? 'hover:bg-white/[0.03]' : 'hover:bg-slate-50'
                         }`}
                       >
-                        {isIncoming ? (
-                          <ArrowDownLeft className="w-4 h-4" />
-                        ) : (
-                          <ArrowUpRight className="w-4 h-4" />
-                        )}
-                      </div>
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                              isIncoming ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'
+                            }`}
+                          >
+                            {isIncoming ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-semibold truncate">{tx.type}</p>
+                            <p className={`text-[11px] truncate ${textMuted}`}>{tx.timestamp}</p>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p
+                            className={`text-[13px] font-bold tabular-nums ${
+                              isIncoming ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                          >
+                            {isIncoming ? '+' : '-'}{tx.btcAmount.toFixed(5)} BTC
+                          </p>
+                          <p className={`text-[11px] tabular-nums ${textMuted}`}>
+                            ${formatUsd(tx.usdAmount)}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+          </>
+        )}
 
-                      <div className="min-w-0">
-                        <p
-                          className={`text-xs font-bold truncate ${
-                            isIncoming ? 'text-emerald-500' : 'text-rose-500'
+        {activeTab === 'trade' && (
+          <section className="space-y-4 pt-1">
+            <div className={`rounded-[24px] border p-5 space-y-4 ${surfaceCard}`}>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-[#F7931A] flex items-center justify-center text-white font-black text-lg">
+                    ₿
+                  </div>
+                  <div>
+                    <p className="text-[15px] font-bold">Bitcoin (BTC)</p>
+                    <p className={`text-[11px] ${textMuted}`}>Live Market Price</p>
+                  </div>
+                </div>
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums ${
+                    isPriceUp ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'
+                  }`}
+                >
+                  {isPriceUp ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+                  {formattedDeltaPct}
+                </span>
+              </div>
+
+              <div>
+                <p id="btcgo_live_price" className="text-3xl font-bold tabular-nums tracking-tight">
+                  ${formatUsd(btcPrice)}
+                </p>
+                <p className={`text-xs mt-1 tabular-nums ${textMuted}`}>
+                  Holdings: {formatBtc(btcBalance)} BTC (${formatUsd(liveUsdBalance)})
+                </p>
+              </div>
+
+              <svg
+                width="100%"
+                height="64"
+                viewBox="0 0 120 32"
+                preserveAspectRatio="none"
+                className="overflow-visible"
+                aria-hidden="true"
+              >
+                <polyline
+                  fill="none"
+                  stroke={isPriceUp ? '#10b981' : '#f43f5e'}
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  points={sparklinePoints}
+                />
+              </svg>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setReceiveError('');
+                  setReceiveAddress(generateBtcAddress());
+                  setActiveModal('receive');
+                }}
+                className="min-h-[50px] rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-sm flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer"
+              >
+                <ArrowDownLeft className="w-4 h-4" />
+                Receive BTC
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveModal('send-choice')}
+                className={`min-h-[50px] rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer ${
+                  isDark ? 'bg-white text-black hover:bg-zinc-200' : 'bg-slate-900 text-white'
+                }`}
+              >
+                <ArrowUpRight className="w-4 h-4" />
+                Send BTC
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPolyError('');
+                setActiveModal('send-polynational');
+              }}
+              className={`w-full rounded-[22px] border p-4 flex items-center justify-between transition active:scale-[0.99] cursor-pointer ${surfaceCard}`}
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-sky-500/15 text-sky-400 flex items-center justify-center">
+                  <Building2 className="w-5 h-5" />
+                </div>
+                <div className="text-left">
+                  <p className="text-sm font-bold">Send to Polynational</p>
+                  <p className={`text-[11px] ${textMuted}`}>Convert BTC to Polynational USD</p>
+                </div>
+              </div>
+              <ChevronRight className={`w-5 h-5 ${textMuted}`} />
+            </button>
+          </section>
+        )}
+
+        {activeTab === 'predict' && (
+          <section className="space-y-4 pt-1">
+            <div className={`rounded-[24px] border p-5 space-y-4 ${surfaceCard}`}>
+              <div className="space-y-1">
+                <p className={`text-[11px] font-semibold uppercase tracking-wider ${textMuted}`}>
+                  BTC Price Move
+                </p>
+                <h2 className="text-xl font-bold tracking-tight">Will BTC go Up or Down next?</h2>
+              </div>
+              <div className="flex items-baseline justify-between">
+                <span className="text-2xl font-bold tabular-nums">${formatUsd(btcPrice)}</span>
+                <span className={`text-xs font-bold tabular-nums ${isPriceUp ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {formattedDeltaPct}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setPredictionDir('up')}
+                  className={`min-h-[48px] rounded-2xl border font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer ${
+                    predictionDir === 'up'
+                      ? 'bg-emerald-500 text-zinc-950 border-emerald-400'
+                      : 'bg-emerald-500/12 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20'
+                  }`}
+                >
+                  <TrendingUp className="w-4 h-4" />
+                  Up
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPredictionDir('down')}
+                  className={`min-h-[48px] rounded-2xl border font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer ${
+                    predictionDir === 'down'
+                      ? 'bg-rose-500 text-white border-rose-400'
+                      : 'bg-rose-500/12 text-rose-400 border-rose-500/30 hover:bg-rose-500/20'
+                  }`}
+                >
+                  <TrendingDown className="w-4 h-4" />
+                  Down
+                </button>
+              </div>
+              {predictionDir && (
+                <p className={`text-xs font-medium ${textMuted}`}>
+                  Current pick: <span className="font-bold text-white uppercase">{predictionDir}</span> · Range ${formatUsd(MIN_BTC_PRICE)} – ${formatUsd(MAX_BTC_PRICE)}
+                </p>
+              )}
+            </div>
+          </section>
+        )}
+
+        {activeTab === 'explore' && (
+          <section className="space-y-3 pt-1">
+            <div className="flex items-center justify-between px-0.5">
+              <h2 className="text-base font-bold tracking-tight">Transaction History</h2>
+              <span className={`text-xs tabular-nums ${textMuted}`}>
+                {transactions.length} {transactions.length === 1 ? 'entry' : 'entries'}
+              </span>
+            </div>
+
+            {transactions.length === 0 ? (
+              <div className={`rounded-[22px] border p-6 text-center space-y-2 ${surfaceCard}`}>
+                <div className="w-10 h-10 rounded-full bg-[#F7931A]/15 text-[#F7931A] flex items-center justify-center mx-auto">
+                  <Coins className="w-5 h-5" />
+                </div>
+                <p className="text-xs font-semibold">No transactions yet</p>
+                <p className={`text-[11px] leading-relaxed ${textMuted}`}>
+                  Tap Receive on Home to deposit BTC into your wallet.
+                </p>
+              </div>
+            ) : (
+              <div className={`rounded-[22px] border divide-y overflow-hidden ${surfaceCard} ${dividerClass}`}>
+                {transactions.map(tx => {
+                  const isIncoming = tx.direction === 'incoming';
+                  return (
+                    <button
+                      key={tx.id}
+                      type="button"
+                      onClick={() => setSelectedTx(tx)}
+                      className={`w-full text-left px-4 py-3.5 flex items-center justify-between gap-3 transition cursor-pointer ${
+                        isDark ? 'hover:bg-white/[0.03]' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                            isIncoming ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'
                           }`}
                         >
-                          {tx.type}
+                          {isIncoming ? <ArrowDownLeft className="w-4 h-4" /> : <ArrowUpRight className="w-4 h-4" />}
+                        </div>
+                        <div className="min-w-0">
+                          <p className={`text-xs font-bold truncate ${isIncoming ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {tx.type}
+                          </p>
+                          <p className={`text-[11px] truncate ${textMuted}`}>
+                            {tx.timestamp} · {tx.addressOrDest}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className={`text-xs font-bold tabular-nums ${isIncoming ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          {isIncoming ? '+' : '-'}{formatBtc(tx.btcAmount)} BTC
                         </p>
-                        <p className={`text-[11px] truncate ${textMuted}`}>
-                          {tx.timestamp} · {tx.addressOrDest}
+                        <p className={`text-[11px] tabular-nums ${textMuted}`}>
+                          ${formatUsd(tx.usdAmount)}
                         </p>
                       </div>
-                    </div>
-
-                    <div className="text-right shrink-0">
-                      <p
-                        className={`text-xs font-bold font-mono tabular-nums ${
-                          isIncoming ? 'text-emerald-500' : 'text-rose-500'
-                        }`}
-                      >
-                        {isIncoming ? '+' : '-'}
-                        {formatBtc(tx.btcAmount)} BTC
-                      </p>
-                      <p className={`text-[11px] font-mono tabular-nums ${textMuted}`}>
-                        ${formatUsd(tx.usdAmount)}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
       </div>
 
       {/* MODAL: RECEIVE BTC */}
