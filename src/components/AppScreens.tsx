@@ -94,6 +94,7 @@ import {
   getAvailableAppStoreCatalogUpdates,
   getICloudAvatar,
   isAppleWelcomeEmail,
+  reconcileDevicesWithGlobalRegistry,
   updateICloudProfileMetadata,
 } from '../lib/icloudSystem';
 import { triggerAgreementDownload, readPolancoInventory } from '../lib/polanco';
@@ -1556,9 +1557,11 @@ export const AppScreens: React.FC<AppScreensProps> = ({
       const { list: reconciled } = syncDeliveredShopitOrdersToStorage(
         Array.isArray(parsed) ? parsed : []
       );
-      return ensureBaseDeviceInStorage(reconciled, getActiveICloudAccountId()).list;
+      const { list: withReg } = reconcileDevicesWithGlobalRegistry(reconciled);
+      return ensureBaseDeviceInStorage(withReg, getActiveICloudAccountId()).list;
     } catch {
-      return ensureBaseDeviceInStorage([], getActiveICloudAccountId()).list;
+      const { list: withReg } = reconcileDevicesWithGlobalRegistry([]);
+      return ensureBaseDeviceInStorage(withReg, getActiveICloudAccountId()).list;
     }
   });
 
@@ -1607,14 +1610,16 @@ export const AppScreens: React.FC<AppScreensProps> = ({
 
         const { list: reconciled, changed: recChanged } =
           syncDeliveredShopitOrdersToStorage(baseList, ordersToSync);
+        const { list: withReg, changed: regChanged } =
+          reconcileDevicesWithGlobalRegistry(reconciled);
         const { list: withBase, changed: baseChanged } = ensureBaseDeviceInStorage(
-          reconciled,
+          withReg,
           getActiveICloudAccountId()
         );
 
         setInventory(withBase);
 
-        if (recChanged || baseChanged || (lsList.length === 0 && withBase.length > 0)) {
+        if (recChanged || regChanged || baseChanged || (lsList.length === 0 && withBase.length > 0)) {
           try {
             localStorage.setItem('storage_inventory', JSON.stringify(withBase));
           } catch {
@@ -10774,6 +10779,16 @@ export const AppScreens: React.FC<AppScreensProps> = ({
                                 setInventory(nextInv);
                                 try {
                                   localStorage.setItem('storage_inventory', JSON.stringify(nextInv));
+                                  const rawReg = localStorage.getItem('global_physical_devices_v1');
+                                  if (rawReg) {
+                                    const parsedReg = JSON.parse(rawReg);
+                                    if (Array.isArray(parsedReg)) {
+                                      localStorage.setItem(
+                                        'global_physical_devices_v1',
+                                        JSON.stringify(parsedReg.filter((r: any) => r?.id !== it.id))
+                                      );
+                                    }
+                                  }
                                 } catch {
                                   // ignore quota error
                                 }

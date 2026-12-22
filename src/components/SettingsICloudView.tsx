@@ -11,9 +11,9 @@ import {
 import {
   ICLOUD_UPDATED_EVENT,
   ICloudAccountProfile,
+  getAccountsForCurrentDevice,
   getActiveICloudAccount,
   getICloudAvatar,
-  readICloudAccounts,
   saveICloudAvatar,
   updateICloudProfileMetadata,
 } from '../lib/icloudSystem';
@@ -31,7 +31,7 @@ export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
   onAddICloudAccount,
   onSwitchICloudAccount,
 }) => {
-  const [accounts, setAccounts] = useState<ICloudAccountProfile[]>(() => readICloudAccounts());
+  const [accounts, setAccounts] = useState<ICloudAccountProfile[]>(() => getAccountsForCurrentDevice());
   const [active, setActive] = useState<ICloudAccountProfile>(() => getActiveICloudAccount());
   const [avatars, setAvatars] = useState<Record<string, string>>({});
 
@@ -41,12 +41,15 @@ export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
   const [mailEmail, setMailEmail] = useState(active.mailEmail);
   const [mailName, setMailName] = useState(active.mailName);
   const [savedNotice, setSavedNotice] = useState(false);
-  const [isAndroid, setIsAndroid] = useState<boolean>(() => readDeviceModel() === 'android');
+  const [isAndroid, setIsAndroid] = useState<boolean>(() => {
+    const m = readDeviceModel();
+    return m === 'android' || m === 'samsungZFold8';
+  });
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const syncFromStorage = () => {
-    const list = readICloudAccounts();
+    const list = getAccountsForCurrentDevice();
     const current = getActiveICloudAccount();
     setAccounts(list);
     setActive(current);
@@ -54,7 +57,8 @@ export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
     setIcloudEmail(current.icloudEmail);
     setMailEmail(current.mailEmail);
     setMailName(current.mailName);
-    setIsAndroid(readDeviceModel() === 'android');
+    const m = readDeviceModel();
+    setIsAndroid(m === 'android' || m === 'samsungZFold8');
   };
 
   useEffect(() => {
@@ -237,7 +241,7 @@ export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
               ) : (
                 <Cloud className="w-3.5 h-3.5 text-[#007AFF]" />
               )}
-              {isAndroid ? `Google Accounts (${accounts.length})` : `iCloud Accounts (${accounts.length})`}
+              {isAndroid ? `Accounts on This Phone (${accounts.length})` : `iCloud on This Phone (${accounts.length})`}
             </span>
             <button
               type="button"
@@ -247,6 +251,9 @@ export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
               <Plus className="w-3.5 h-3.5" /> {isAndroid ? 'Add Google' : 'Add iCloud'}
             </button>
           </div>
+          <p className="text-[10px] text-zinc-500 px-1 leading-snug">
+            Enter an existing {isAndroid ? 'Gmail' : 'iCloud'} email below to load its saved Music, Photos, Mail & apps onto this phone without switching devices or changing Storage, Polanco, Shopit, BTCgo, Polynational, Garage, or MoniPay.
+          </p>
 
           <div className="bg-white rounded-2xl border border-zinc-200/80 divide-y divide-zinc-100 overflow-hidden shadow-2xs">
             {accounts.map((acc) => {

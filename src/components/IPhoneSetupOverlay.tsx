@@ -17,6 +17,7 @@ import {
   ICloudAccountProfile,
   RESETTABLE_APP_GROUPS,
   completeICloudSetupAndActivate,
+  findICloudAccountByEmail,
 } from '../lib/icloudSystem';
 import { formatChassisColorLabel } from '../lib/shopitDb';
 import { formatDeviceModelLabel, readAndroidPhoneName, readDeviceModel } from '../lib/hardware';
@@ -249,7 +250,8 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
       mailEmail: cleanMailEmail,
       mailName: cleanMailName,
       avatarDataUrl,
-      resetAllAppsFirst: isAddICloud,
+      resetAllAppsFirst: false,
+      isAddingAccountToCurrentPhone: isAddICloud,
       newDeviceHardware,
     });
 
@@ -623,6 +625,16 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
               </div>
             </div>
 
+            {(() => {
+              const matchedExisting = findICloudAccountByEmail(icloudEmail);
+              if (!matchedExisting) return null;
+              return (
+                <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-200 text-[10.5px] text-sky-800 leading-snug">
+                  <strong>Existing iCloud found ({matchedExisting.icloudName}).</strong> Signing in will load its saved Music, Photos, Mail & apps onto this phone while keeping your Storage, Polanco, Shopit, BTCgo, Polynational, Garage & MoniPay unchanged.
+                </div>
+              );
+            })()}
+
             {errorMsg && (
               <p className="text-[11px] font-semibold text-rose-600 text-center">{errorMsg}</p>
             )}
@@ -688,6 +700,16 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
                 className="w-full text-[14px] font-semibold text-zinc-900 placeholder:text-zinc-400 outline-none mt-1 bg-transparent"
               />
             </div>
+
+            {(() => {
+              const matchedExisting = findICloudAccountByEmail(mailEmail);
+              if (!matchedExisting) return null;
+              return (
+                <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-200 text-[10.5px] text-sky-800 leading-snug">
+                  <strong>Existing {isAndroidTarget ? 'Google' : 'email'} account found ({matchedExisting.mailName}).</strong> Signing in will load its saved Music, Photos, Mail & apps onto this phone while keeping your Storage, Polanco, Shopit, BTCgo, Polynational, Garage & MoniPay unchanged.
+                </div>
+              );
+            })()}
 
             {errorMsg && (
               <p className="text-[11px] font-semibold text-rose-600 text-center">{errorMsg}</p>

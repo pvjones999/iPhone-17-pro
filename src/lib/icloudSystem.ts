@@ -66,6 +66,8 @@ export const ICLOUD_UPDATED_EVENT = 'ios_icloud_updated';
 
 export const GLOBAL_SHOPIT_CATALOG_IDB_KEY = 'global_shared_shopit_catalog_v1';
 export const GLOBAL_POLANCO_CATALOG_IDB_KEY = 'global_shared_polanco_catalog_v1';
+export const GLOBAL_DEVICE_REGISTRY_KEY = 'global_physical_devices_v1';
+export const DEVICE_ACCOUNTS_MAP_KEY = 'device_signed_in_accounts_v1';
 
 export interface ICloudAccountProfile {
   id: string;
@@ -118,8 +120,49 @@ const SELECTIVE_RESET_LOCK_KEY = '__ios_selective_reset_in_progress';
 const GLOBAL_RESERVED_LS_KEYS = new Set<string>([
   ICLOUD_ACCOUNTS_KEY,
   ICLOUD_ACTIVE_ID_KEY,
+  GLOBAL_DEVICE_REGISTRY_KEY,
+  DEVICE_ACCOUNTS_MAP_KEY,
   SELECTIVE_RESET_LOCK_KEY,
   'simulatedTimeOffset',
+]);
+
+// Core finance/store/inventory apps that stay anchored to the active phone's registration
+// when signing into or switching between iCloud / Gmail accounts on the same phone.
+export const PROTECTED_ON_CLOUD_SWITCH_GROUP_IDS = new Set<string>([
+  'storage',
+  'polanco',
+  'shopit',
+  'btcgo',
+  'polynational',
+  'garage',
+  'monipay',
+  'wallpaper',
+]);
+
+const HARDWARE_PROTECTED_LS_KEYS = new Set<string>([
+  'deviceModel',
+  'actionButtonConfig',
+  'cc_flashlight',
+  'ios_phone_chassis_color',
+  'ios_device_storage',
+  'ios_device_name',
+  'ios_device_name_custom',
+  'ios_android_phone_name',
+  'ios_android_camera_type',
+  'ios_android_interface_type',
+  'ios_android_battery_mah',
+  'ios_android_has_side_fingerprint',
+  'ios_fingerprint_enabled',
+  'ios_fold_unfolded',
+  'ios_fold_active_screen',
+  'ios_fold_wallpaper_1',
+  'ios_fold_wallpaper_2',
+  'systemWallpaper',
+  'ios_wallpaper',
+  'polynationalBalance',
+  'ios_pending_payment',
+  'ios_passcode',
+  'ios_faceid_enabled',
 ]);
 
 function isGlobalReservedKey(k: string): boolean {
@@ -128,6 +171,18 @@ function isGlobalReservedKey(k: string): boolean {
     return true;
   }
   return false;
+}
+
+export function isProtectedOnCloudSwitchKey(k: string): boolean {
+  if (isGlobalReservedKey(k)) return true;
+  if (HARDWARE_PROTECTED_LS_KEYS.has(k)) return true;
+  return RESETTABLE_APP_GROUPS.some(
+    (g) => PROTECTED_ON_CLOUD_SWITCH_GROUP_IDS.has(g.id) && keyMatchesAppGroup(k, g)
+  );
+}
+
+export function normalizeAccountEmail(email?: string | null): string {
+  return (email || '').trim().toLowerCase();
 }
 
 export const RESETTABLE_APP_GROUPS: ResettableAppGroup[] = [
@@ -362,6 +417,168 @@ export function getActiveICloudAccountId(): string | null {
   }
 }
 
+export function findICloudAccountByEmail(email?: string | null): ICloudAccountProfile | null {
+  const norm = normalizeAccountEmail(email);
+  if (!norm) return null;
+  const accounts = readICloudAccounts();
+  return (
+    accounts.find(
+      (a) =>
+        normalizeAccountEmail(a.icloudEmail) === norm ||
+        normalizeAccountEmail(a.mailEmail) === norm
+    ) || null
+  );
+}
+
+export function readGlobalDeviceRegistry(): any[] {
+  try {
+    const raw = localStorage.getItem(GLOBAL_DEVICE_REGISTRY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => isUsableStorageDevice(x) && x.id) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeGlobalDeviceRegistry(devices: any[]): void {
+  const clean = devices.filter((x) => isUsableStorageDevice(x) && x.id);
+  try {
+    localStorage.setItem(GLOBAL_DEVICE_REGISTRY_KEY, JSON.stringify(clean));
+  } catch {
+    // ignore quota error
+  }
+  void setHeavyItem(GLOBAL_DEVICE_REGISTRY_KEY, clean).catch(() => {});
+}
+
+export function reconcileDevicesWithGlobalRegistry(
+  inventory: any[],
+  activeDeviceId?: string | null
+): { list: any[]; changed: boolean } {
+  const safeInv = Array.isArray(inventory) ? inventory.filter((x) => x && typeof x === 'object') : [];
+  const registry = readGlobalDeviceRegistry();
+  const nonDevices = safeInv.filter((it) => !isUsableStorageDevice(it));
+  const mapById = new Map<string, any>();
+
+  for (const reg of registry) {
+    mapById.set(reg.id, { ...reg });
+  }
+
+  let changed = false;
+  for (const d of safeInv) {
+    if (!isUsableStorageDevice(d) || !d.id) continue;
+    const prev = mapById.get(d.id);
+    const stickyActivated = Boolean(prev?.hasBeenActivated || d.hasBeenActivated);
+    const stickyAccountId = d.activatedAccountId || prev?.activatedAccountId;
+    if (prev?.hasBeenActivated && !d.hasBeenActivated) changed = true;
+    if (prev?.activatedAccountId && !d.activatedAccountId) changed = true;
+    mapById.set(d.id, {
+      ...(prev || {}),
+      ...d,
+      hasBeenActivated: stickyActivated,
+      ...(stickyAccountId ? { activatedAccountId: stickyAccountId } : {}),
+    });
+  }
+
+  // Ensure any registered device from the global registry isn't silently dropped from Storage
+  const existingIds = new Set(safeInv.filter((x) => isUsableStorageDevice(x)).map((x) => x.id));
+  for (const reg of registry) {
+    if (!existingIds.has(reg.id) && reg.hasBeenActivated) {
+      changed = true;
+    }
+  }
+
+  const effectiveActiveId =
+    activeDeviceId ||
+    safeInv.find((d) => isUsableStorageDevice(d) && d.isCurrentDevice)?.id ||
+    registry.find((d) => d.isCurrentDevice)?.id ||
+    null;
+
+  const mergedDevices = Array.from(mapById.values()).map((d) => ({
+    ...d,
+    isCurrentDevice: effectiveActiveId ? d.id === effectiveActiveId : Boolean(d.isCurrentDevice),
+  }));
+
+  // Persist sticky union back to global registry if we discovered new devices or activation flags
+  if (mergedDevices.length > 0) {
+    const regSnapshot = registry.map((r) => `${r.id}:${r.hasBeenActivated ? 1 : 0}:${r.activatedAccountId || ''}:${r.isCurrentDevice ? 1 : 0}`).sort().join('|');
+    const nextSnapshot = mergedDevices.map((r) => `${r.id}:${r.hasBeenActivated ? 1 : 0}:${r.activatedAccountId || ''}:${r.isCurrentDevice ? 1 : 0}`).sort().join('|');
+    if (regSnapshot !== nextSnapshot) {
+      writeGlobalDeviceRegistry(mergedDevices);
+    }
+  }
+
+  return { list: [...mergedDevices, ...nonDevices], changed };
+}
+
+export function getCurrentDeviceId(): string | null {
+  const inv = readStorageInventoryLS();
+  const current = inv.find((d) => isUsableStorageDevice(d) && d.isCurrentDevice);
+  if (current?.id) return current.id;
+  const regCurrent = readGlobalDeviceRegistry().find((d) => d.isCurrentDevice);
+  return regCurrent?.id || null;
+}
+
+export function readDeviceAccountsMap(): Record<string, string[]> {
+  try {
+    const raw = localStorage.getItem(DEVICE_ACCOUNTS_MAP_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const result: Record<string, string[]> = {};
+    for (const [devId, ids] of Object.entries(parsed)) {
+      if (Array.isArray(ids)) {
+        result[devId] = ids.filter((x): x is string => typeof x === 'string' && x.length > 0);
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export function writeDeviceAccountsMap(map: Record<string, string[]>): void {
+  try {
+    localStorage.setItem(DEVICE_ACCOUNTS_MAP_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
+export function addAccountToCurrentDevice(accountId: string, deviceIdOverride?: string | null): void {
+  if (!accountId) return;
+  const devId = deviceIdOverride || getCurrentDeviceId() || 'default_device';
+  const map = readDeviceAccountsMap();
+  const existing = Array.isArray(map[devId]) ? map[devId] : [];
+  if (!existing.includes(accountId)) {
+    map[devId] = [accountId, ...existing];
+    writeDeviceAccountsMap(map);
+  }
+}
+
+export function getAccountsForCurrentDevice(): ICloudAccountProfile[] {
+  const allAccounts = readICloudAccounts();
+  const activeId = getActiveICloudAccountId();
+  const devId = getCurrentDeviceId();
+  if (!devId) return allAccounts;
+
+  const map = readDeviceAccountsMap();
+  const devAccountIds = map[devId];
+  if (!devAccountIds || devAccountIds.length === 0) {
+    // Seed this device with only its currently active account (never dump every other phone's accounts)
+    if (activeId) {
+      addAccountToCurrentDevice(activeId, devId);
+      const found = allAccounts.find((a) => a.id === activeId);
+      return found ? [found] : [];
+    }
+    return [];
+  }
+
+  const allowedSet = new Set(devAccountIds);
+  if (activeId) allowedSet.add(activeId);
+  return allAccounts.filter((a) => allowedSet.has(a.id));
+}
+
 export function isUsableStorageDevice(item: any): boolean {
   return Boolean(
     item &&
@@ -384,12 +601,13 @@ export function readStorageInventoryLS(): any[] {
 }
 
 export function writeStorageInventorySynced(inv: any[]): void {
+  const { list: reconciled } = reconcileDevicesWithGlobalRegistry(inv);
   try {
-    localStorage.setItem('storage_inventory', JSON.stringify(inv));
+    localStorage.setItem('storage_inventory', JSON.stringify(reconciled));
   } catch {
     // ignore quota error
   }
-  void setHeavyItem('storage_inventory', inv).catch(() => {});
+  void setHeavyItem('storage_inventory', reconciled).catch(() => {});
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event('storage_inventory_updated'));
   }
@@ -397,11 +615,12 @@ export function writeStorageInventorySynced(inv: any[]): void {
 
 export function ensureBaseDeviceSeededInStorage(accountId?: string | null): any[] {
   const current = readStorageInventoryLS();
+  const { list: withReg, changed: regChanged } = reconcileDevicesWithGlobalRegistry(current);
   const { list, changed } = ensureBaseDeviceInStorage(
-    current,
+    withReg,
     accountId ?? getActiveICloudAccountId()
   );
-  if (changed) {
+  if (changed || regChanged) {
     writeStorageInventorySynced(list);
   }
   return list;
@@ -1084,15 +1303,39 @@ function mergePhysicalDevicesIntoStorage(
   const nonDevices = targetInv.filter((it) => !isUsableStorageDevice(it));
   const mapById = new Map<string, any>();
 
-  for (const d of targetInv) {
-    if (isUsableStorageDevice(d)) {
-      mapById.set(d.id, d);
+  // 1. Seed from the permanent global registry first so no registered phone is ever forgotten
+  for (const reg of readGlobalDeviceRegistry()) {
+    if (isUsableStorageDevice(reg) && reg.id) {
+      mapById.set(reg.id, { ...reg });
     }
   }
+
+  // 2. Merge target inventory devices (sticky hasBeenActivated & activatedAccountId)
+  for (const d of targetInv) {
+    if (!isUsableStorageDevice(d) || !d.id) continue;
+    const prev = mapById.get(d.id);
+    mapById.set(d.id, {
+      ...(prev || {}),
+      ...d,
+      hasBeenActivated: Boolean(prev?.hasBeenActivated || d.hasBeenActivated),
+      ...(d.activatedAccountId || prev?.activatedAccountId
+        ? { activatedAccountId: d.activatedAccountId || prev?.activatedAccountId }
+        : {}),
+    });
+  }
+
+  // 3. Merge incoming physical devices (sticky hasBeenActivated & activatedAccountId)
   for (const d of physicalDevices) {
-    if (isUsableStorageDevice(d)) {
-      mapById.set(d.id, { ...(mapById.get(d.id) || {}), ...d });
-    }
+    if (!isUsableStorageDevice(d) || !d.id) continue;
+    const prev = mapById.get(d.id);
+    mapById.set(d.id, {
+      ...(prev || {}),
+      ...d,
+      hasBeenActivated: Boolean(prev?.hasBeenActivated || d.hasBeenActivated),
+      ...(d.activatedAccountId || prev?.activatedAccountId
+        ? { activatedAccountId: d.activatedAccountId || prev?.activatedAccountId }
+        : {}),
+    });
   }
 
   const mergedDevices = Array.from(mapById.values()).map((d) => {
@@ -1109,18 +1352,18 @@ function mergePhysicalDevicesIntoStorage(
     return {
       ...d,
       isCurrentDevice: false,
-      ...(wasPreviousCurrent
-        ? {
-            hasBeenActivated: true,
-            ...(d.activatedAccountId ? {} : outgoingAccountId ? { activatedAccountId: outgoingAccountId } : {}),
-          }
-        : {}),
+      hasBeenActivated: Boolean(d.hasBeenActivated || wasPreviousCurrent),
+      ...(d.activatedAccountId
+        ? { activatedAccountId: d.activatedAccountId }
+        : wasPreviousCurrent && outgoingAccountId
+          ? { activatedAccountId: outgoingAccountId }
+          : {}),
     };
   });
 
   const combined = [...mergedDevices, ...nonDevices];
   const { list } = ensureBaseDeviceInStorage(combined, activeAccountId || outgoingAccountId);
-  return list.map((d) => {
+  const finalList = list.map((d) => {
     if (!isUsableStorageDevice(d) || !activeDeviceId) return d;
     if (d.id === activeDeviceId) {
       return {
@@ -1130,14 +1373,73 @@ function mergePhysicalDevicesIntoStorage(
         ...(activeAccountId ? { activatedAccountId: activeAccountId } : {}),
       };
     }
-    return { ...d, isCurrentDevice: false };
+    return {
+      ...d,
+      isCurrentDevice: false,
+      hasBeenActivated: Boolean(d.hasBeenActivated),
+    };
   });
+
+  writeGlobalDeviceRegistry(finalList.filter(isUsableStorageDevice));
+  return finalList;
 }
 
 /**
- * Completes the Setup Assistant (used after Reset iPhone, Add iCloud Account, OR Activate iPhone):
- * creates the new iCloud account, stores optional avatar, sets device Mail email & display name,
- * and applies any purchased device hardware & mandatory fresh wallpaper.
+ * Restores only cloud-synced (non-protected) apps & media from an account's snapshot
+ * onto the CURRENT active physical phone, preserving hardware and registration-locked
+ * core apps (Storage, Polanco, Shopit, BTCgo, Polynational, Garage, MoniPay, Wallpaper).
+ */
+async function restoreCloudSyncedDataOnly(targetAccountId: string): Promise<boolean> {
+  const snapshot = await getHeavyItem<ICloudDeviceSnapshot>(`icloud_snapshot_${targetAccountId}`);
+  // 1. Remove only non-protected cloud-synced localStorage keys on the current phone
+  const keysToClear: string[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && !isProtectedOnCloudSwitchKey(k)) {
+      keysToClear.push(k);
+    }
+  }
+  keysToClear.forEach((k) => localStorage.removeItem(k));
+
+  if (!snapshot) {
+    // Brand-new account with no snapshot yet: start cloud-synced media fresh
+    await removeHeavyItem('ios_photos');
+    await removeHeavyItem('ios_uploaded_photos');
+    return false;
+  }
+
+  // 2. Restore ONLY non-protected keys from the target account's cloud snapshot
+  for (const [k, v] of Object.entries(snapshot.localStorageData || {})) {
+    if (!isProtectedOnCloudSwitchKey(k)) {
+      try {
+        localStorage.setItem(k, v);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  // 3. Restore cloud-synced photos (never overwrite Shopit, Polanco images, Storage, or Wallpaper)
+  if (Array.isArray(snapshot.uploadedPhotos)) {
+    await setHeavyItem('ios_uploaded_photos', snapshot.uploadedPhotos);
+  } else {
+    await removeHeavyItem('ios_uploaded_photos');
+  }
+  if (snapshot.iosPhotos !== undefined) {
+    await setHeavyItem('ios_photos', snapshot.iosPhotos);
+  } else {
+    await removeHeavyItem('ios_photos');
+  }
+  return true;
+}
+
+/**
+ * Completes the Setup Assistant (used after Reset iPhone, Add iCloud/Google Account, OR Activate Phone):
+ * - Reuses existing iCloud/Gmail profile when the user enters an email that already exists (no duplicates),
+ *   restoring its cloud-synced data (Music, Photos, Mail, Notes, social apps, etc.) onto the ACTIVE phone
+ *   while keeping Storage, Polanco, Shopit, BTCgo, Polynational, Garage, and MoniPay anchored to the phone.
+ * - Creates a distinct new account profile when the email is new.
+ * - Tracks accounts per physical device and updates the permanent global device registry.
  */
 export async function completeICloudSetupAndActivate(params: {
   icloudName: string;
@@ -1146,6 +1448,7 @@ export async function completeICloudSetupAndActivate(params: {
   mailName: string;
   avatarDataUrl?: string | null;
   resetAllAppsFirst?: boolean;
+  isAddingAccountToCurrentPhone?: boolean;
   newDeviceHardware?: ActivateNewDeviceHardwareConfig;
 }): Promise<ICloudAccountProfile> {
   const prevActiveId = params.newDeviceHardware?.outgoingAccountId ?? getActiveICloudAccountId();
@@ -1155,7 +1458,10 @@ export async function completeICloudSetupAndActivate(params: {
       ? params.newDeviceHardware.preservedPhysicalDevices
       : readStorageInventoryLS().filter(isUsableStorageDevice);
 
-  if (params.resetAllAppsFirst) {
+  // Save outgoing account's snapshot BEFORE switching/adding another account on the current phone
+  if (params.isAddingAccountToCurrentPhone && prevActiveId) {
+    await saveCurrentICloudSnapshot(true);
+  } else if (params.resetAllAppsFirst && !params.isAddingAccountToCurrentPhone) {
     await executeSelectiveDeviceReset([], {
       excludeWallpaper: !!params.newDeviceHardware,
     });
@@ -1177,28 +1483,61 @@ export async function completeICloudSetupAndActivate(params: {
       ? cleanMailEmail
       : `${cleanICloudName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'user'}@icloud.com`);
 
-  const newProfile: ICloudAccountProfile = {
-    id: `icloud_${now}_${Math.random().toString(36).slice(2, 6)}`,
-    icloudName: cleanICloudName,
-    icloudEmail: cleanICloudEmail,
-    mailEmail: cleanMailEmail,
-    mailName: cleanMailName,
-    hasAvatar: !!params.avatarDataUrl,
-    createdAt: now,
-    lastActiveAt: now,
-  };
+  // Check if this iCloud or Gmail account ALREADY exists so we load its saved data instead of duplicating
+  const existingAccount =
+    findICloudAccountByEmail(cleanMailEmail) || findICloudAccountByEmail(cleanICloudEmail);
 
+  let finalProfile: ICloudAccountProfile;
   const accounts = readICloudAccounts();
-  writeICloudAccounts([newProfile, ...accounts]);
-  localStorage.setItem(ICLOUD_ACTIVE_ID_KEY, newProfile.id);
-  // Safe to release selective-reset lock now that the active account ID points to the new phone
-  localStorage.removeItem(SELECTIVE_RESET_LOCK_KEY);
 
-  if (params.avatarDataUrl) {
-    await setHeavyItem(`icloud_avatar_${newProfile.id}`, params.avatarDataUrl);
+  if (existingAccount) {
+    finalProfile = {
+      ...existingAccount,
+      icloudName: cleanICloudName || existingAccount.icloudName,
+      mailName: cleanMailName || existingAccount.mailName,
+      hasAvatar: existingAccount.hasAvatar || !!params.avatarDataUrl,
+      lastActiveAt: now,
+    };
+    const updated = accounts.map((a) => (a.id === existingAccount.id ? finalProfile : a));
+    writeICloudAccounts(updated);
+    localStorage.setItem(ICLOUD_ACTIVE_ID_KEY, finalProfile.id);
+    // Release lock now that active account points to the signed-in account
+    localStorage.removeItem(SELECTIVE_RESET_LOCK_KEY);
+
+    if (params.avatarDataUrl) {
+      await setHeavyItem(`icloud_avatar_${finalProfile.id}`, params.avatarDataUrl);
+    }
+
+    // Restore ONLY cloud-synced data (Music, Photos, Mail, Notes, Social, etc.) onto the active phone!
+    // Protected apps (Storage, Polanco, Shopit, BTCgo, Polynational, Garage, MoniPay) & hardware stay untouched!
+    await restoreCloudSyncedDataOnly(finalProfile.id);
+  } else {
+    finalProfile = {
+      id: `icloud_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      icloudName: cleanICloudName,
+      icloudEmail: cleanICloudEmail,
+      mailEmail: cleanMailEmail,
+      mailName: cleanMailName,
+      hasAvatar: !!params.avatarDataUrl,
+      createdAt: now,
+      lastActiveAt: now,
+    };
+    writeICloudAccounts([finalProfile, ...accounts]);
+    localStorage.setItem(ICLOUD_ACTIVE_ID_KEY, finalProfile.id);
+    localStorage.removeItem(SELECTIVE_RESET_LOCK_KEY);
+
+    if (params.avatarDataUrl) {
+      await setHeavyItem(`icloud_avatar_${finalProfile.id}`, params.avatarDataUrl);
+    }
+
+    // If adding a brand-new account inside an existing phone, clear only cloud-synced (non-protected) apps
+    // so the new account gets its own separate Music, Photos, Mail, Notes, etc. while keeping core apps!
+    if (params.isAddingAccountToCurrentPhone) {
+      await restoreCloudSyncedDataOnly(finalProfile.id);
+    }
   }
 
-  // Apply purchased device hardware specs if activating a purchased device
+  // Apply purchased device hardware specs ONLY when activating a new physical device
   if (params.newDeviceHardware) {
     const hw = params.newDeviceHardware;
     setDeviceModel(hw.model);
@@ -1226,10 +1565,8 @@ export async function completeICloudSetupAndActivate(params: {
     } else {
       setAndroidHasSideFingerprint(false);
     }
-    // New phone starts with fingerprint manually unset so the user activates it in Settings
     setFingerprintEnabled(false);
 
-    // Always force a fresh, distinct wallpaper for a newly activated phone
     const freshWallpaper =
       hw.presetNewWallpaper && hw.presetNewWallpaper.trim().length > 0
         ? hw.presetNewWallpaper
@@ -1242,23 +1579,29 @@ export async function completeICloudSetupAndActivate(params: {
     }
     await setHeavyItem('systemWallpaper', freshWallpaper).catch(() => {});
 
-    // Sync physical usable devices in Storage so active phone shows "In Use" and prior phones show "Switch"
     const currentPostResetInv = readStorageInventoryLS();
     const updatedInv = mergePhysicalDevicesIntoStorage(
       currentPostResetInv,
       capturedPreResetDevices,
       hw.sourceStorageItemId || null,
-      newProfile.id,
+      finalProfile.id,
       prevActiveId
     );
     writeStorageInventorySynced(updatedInv);
     await setHeavyItem('storage_inventory', updatedInv).catch(() => {});
+    if (hw.sourceStorageItemId) {
+      addAccountToCurrentDevice(finalProfile.id, hw.sourceStorageItemId);
+    }
   } else {
-    ensureBaseDeviceSeededInStorage(newProfile.id);
+    ensureBaseDeviceSeededInStorage(finalProfile.id);
+    const activeDevId = getCurrentDeviceId();
+    if (activeDevId) {
+      addAccountToCurrentDevice(finalProfile.id, activeDevId);
+    }
   }
 
-  applyProfileIdentityToDevice(newProfile, {
-    forceResetDeviceName: true,
+  applyProfileIdentityToDevice(finalProfile, {
+    forceResetDeviceName: Boolean(params.newDeviceHardware),
     modelOverride: params.newDeviceHardware ? params.newDeviceHardware.model : undefined,
   });
 
@@ -1270,12 +1613,12 @@ export async function completeICloudSetupAndActivate(params: {
     } else if (params.newDeviceHardware.model === 'samsungZFold8') {
       setDeviceName('Samsung Z Fold 8', false);
     } else {
-      const { firstName } = splitFullName(newProfile.icloudName || newProfile.mailName);
+      const { firstName } = splitFullName(finalProfile.icloudName || finalProfile.mailName);
       setDeviceName(formatDefaultDeviceName(firstName, params.newDeviceHardware.model), false);
     }
   }
 
-  // Seed welcome email appropriate for platform (always sanitize out Apple welcome emails on Android/Samsung)
+  // Seed / sanitize welcome emails appropriate for the active platform
   const activePhoneLabel =
     targetModel === 'samsungZFold8'
       ? 'Samsung Z Fold 8'
@@ -1293,10 +1636,10 @@ export async function completeICloudSetupAndActivate(params: {
       }
     }
     const { mails: nextMails } = sanitizeMailsForDevice(parsedMails, true, {
-      name: cleanMailName,
-      email: cleanMailEmail,
+      name: finalProfile.mailName,
+      email: finalProfile.mailEmail,
       phoneLabel: activePhoneLabel,
-      forceSeed: true,
+      forceSeed: !existingAccount,
     });
     localStorage.setItem('ios_mails', JSON.stringify(nextMails));
   } else if (!existingMailsRaw) {
@@ -1304,9 +1647,9 @@ export async function completeICloudSetupAndActivate(params: {
       {
         id: `mail_welcome_${now}`,
         sender: 'Apple iCloud',
-        subject: `Welcome to iCloud, ${cleanMailName}`,
-        preview: `Your iPhone is now configured with ${cleanMailEmail}.`,
-        body: `Hi ${cleanMailName},\n\nYour Apple Account (${cleanICloudEmail}) and Mail address (${cleanMailEmail}) are now active on this iPhone.\n\nYou can switch between iCloud accounts anytime in Settings or sync Shopit and Polanco Motors catalogs from App Store > Updates.\n\nApple Support`,
+        subject: `Welcome to iCloud, ${finalProfile.mailName}`,
+        preview: `Your iPhone is now configured with ${finalProfile.mailEmail}.`,
+        body: `Hi ${finalProfile.mailName},\n\nYour Apple Account (${finalProfile.icloudEmail}) and Mail address (${finalProfile.mailEmail}) are now active on this iPhone.\n\nYou can switch between iCloud accounts anytime in Settings or sync Shopit and Polanco Motors catalogs from App Store > Updates.\n\nApple Support`,
         time: 'Just now',
         read: false,
       },
@@ -1314,9 +1657,12 @@ export async function completeICloudSetupAndActivate(params: {
     localStorage.setItem('ios_mails', JSON.stringify(welcomeMails));
   }
 
-  void saveCurrentICloudSnapshot().catch(() => {});
+  await saveCurrentICloudSnapshot(true).catch(() => {});
+  window.dispatchEvent(new Event('monipay_external_update'));
+  window.dispatchEvent(new Event(SHOPIT_PRODUCTS_UPDATED_EVENT));
+  window.dispatchEvent(new Event(POLANCO_INVENTORY_EVENT));
   window.dispatchEvent(new Event(ICLOUD_UPDATED_EVENT));
-  return newProfile;
+  return finalProfile;
 }
 
 /**
@@ -1345,52 +1691,67 @@ export async function switchToActivatedStorageDevice(
   writeStorageInventorySynced(preSwitchInv);
 
   const allPhysicalDevices = preSwitchInv.filter(isUsableStorageDevice);
+  const currentDev = allPhysicalDevices.find((d) => d.isCurrentDevice);
   const accounts = readICloudAccounts();
+
+  // Save current physical phone's full snapshot (plus active account snapshot) BEFORE switching
+  await saveCurrentICloudSnapshot(true);
+
   const targetAccountId =
     targetItem.activatedAccountId && accounts.some((a) => a.id === targetItem.activatedAccountId)
       ? targetItem.activatedAccountId
       : currentAccountId;
 
-  let activeProfile: ICloudAccountProfile | null = getActiveICloudAccount();
-  if (targetAccountId && targetAccountId !== currentAccountId) {
-    activeProfile = await switchToICloudAccount(targetAccountId, targetItem.id);
-  } else if (targetItem.id) {
-    const currentDev = allPhysicalDevices.find((d) => d.isCurrentDevice);
-    if (currentDev && currentDev.id !== targetItem.id) {
-      const devSnapshot = await getHeavyItem<ICloudDeviceSnapshot>(`device_snapshot_${targetItem.id}`);
-      if (devSnapshot) {
-        await saveCurrentICloudSnapshot(true);
-        const keysToClear: string[] = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (k && !isGlobalReservedKey(k)) keysToClear.push(k);
-        }
-        keysToClear.forEach((k) => localStorage.removeItem(k));
-        for (const [k, v] of Object.entries(devSnapshot.localStorageData || {})) {
-          if (!isGlobalReservedKey(k)) {
-            try {
-              localStorage.setItem(k, v);
-            } catch {}
-          }
-        }
-        await saveShopitProductsToIDB(Array.isArray(devSnapshot.shopitProducts) ? devSnapshot.shopitProducts : []);
-        if (devSnapshot.polancoVehicleImages) {
-          for (const [vid, imgs] of Object.entries(devSnapshot.polancoVehicleImages)) {
-            if (Array.isArray(imgs) && imgs.length > 0) {
-              await saveVehicleImagesToDB(vid, imgs);
-            }
-          }
-        }
-        if (Array.isArray(devSnapshot.uploadedPhotos)) {
-          await setHeavyItem('ios_uploaded_photos', devSnapshot.uploadedPhotos);
-        }
-        if (devSnapshot.iosPhotos !== undefined) {
-          await setHeavyItem('ios_photos', devSnapshot.iosPhotos);
-        }
-        if (devSnapshot.systemWallpaper) {
-          await setHeavyItem('systemWallpaper', devSnapshot.systemWallpaper);
+  let activeProfile: ICloudAccountProfile | null =
+    accounts.find((a) => a.id === targetAccountId) || getActiveICloudAccount();
+
+  // Full physical phone switch: prefer the target device's own snapshot, falling back to its bound account
+  if (!currentDev || currentDev.id !== targetItem.id) {
+    let targetSnapshot = await getHeavyItem<ICloudDeviceSnapshot>(`device_snapshot_${targetItem.id}`);
+    if (!targetSnapshot && targetAccountId) {
+      targetSnapshot = await getHeavyItem<ICloudDeviceSnapshot>(`icloud_snapshot_${targetAccountId}`);
+    }
+    if (targetSnapshot) {
+      const keysToClear: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && !isGlobalReservedKey(k)) keysToClear.push(k);
+      }
+      keysToClear.forEach((k) => localStorage.removeItem(k));
+      for (const [k, v] of Object.entries(targetSnapshot.localStorageData || {})) {
+        if (!isGlobalReservedKey(k)) {
+          try {
+            localStorage.setItem(k, v);
+          } catch {}
         }
       }
+      await saveShopitProductsToIDB(
+        Array.isArray(targetSnapshot.shopitProducts) ? targetSnapshot.shopitProducts : []
+      );
+      if (targetSnapshot.polancoVehicleImages) {
+        for (const [vid, imgs] of Object.entries(targetSnapshot.polancoVehicleImages)) {
+          if (Array.isArray(imgs) && imgs.length > 0) {
+            await saveVehicleImagesToDB(vid, imgs);
+          }
+        }
+      }
+      if (Array.isArray(targetSnapshot.uploadedPhotos)) {
+        await setHeavyItem('ios_uploaded_photos', targetSnapshot.uploadedPhotos);
+      }
+      if (targetSnapshot.iosPhotos !== undefined) {
+        await setHeavyItem('ios_photos', targetSnapshot.iosPhotos);
+      }
+      if (targetSnapshot.systemWallpaper) {
+        await setHeavyItem('systemWallpaper', targetSnapshot.systemWallpaper);
+      }
+      if (targetSnapshot.accountId && accounts.some((a) => a.id === targetSnapshot!.accountId)) {
+        localStorage.setItem(ICLOUD_ACTIVE_ID_KEY, targetSnapshot.accountId);
+        activeProfile = accounts.find((a) => a.id === targetSnapshot!.accountId) || activeProfile;
+      } else if (targetAccountId) {
+        localStorage.setItem(ICLOUD_ACTIVE_ID_KEY, targetAccountId);
+      }
+    } else if (targetAccountId) {
+      localStorage.setItem(ICLOUD_ACTIVE_ID_KEY, targetAccountId);
     }
   }
 
@@ -1449,7 +1810,6 @@ export async function switchToActivatedStorageDevice(
     }
     setDeviceName(nextPhoneName, false);
 
-    // Strip any Apple welcome mails and ensure Welcome to Gmail exists on Android/Samsung
     try {
       const rawMails = localStorage.getItem('ios_mails');
       const parsedMails = rawMails ? JSON.parse(rawMails) : [];
@@ -1469,6 +1829,14 @@ export async function switchToActivatedStorageDevice(
     setDeviceName(formatDefaultDeviceName(firstName, nextModel), false);
   }
 
+  if (activeProfile) {
+    applyProfileIdentityToDevice(activeProfile);
+    addAccountToCurrentDevice(activeProfile.id, targetItem.id);
+  }
+
+  window.dispatchEvent(new Event(SHOPIT_PRODUCTS_UPDATED_EVENT));
+  window.dispatchEvent(new Event(POLANCO_INVENTORY_EVENT));
+  window.dispatchEvent(new Event('monipay_external_update'));
   window.dispatchEvent(new CustomEvent(DEVICE_MODEL_UPDATED_EVENT, { detail: { model: nextModel } }));
   window.dispatchEvent(new CustomEvent(PHONE_CHASSIS_COLOR_UPDATED_EVENT, { detail: { color: nextColor } }));
   window.dispatchEvent(new CustomEvent(DEVICE_STORAGE_UPDATED_EVENT, { detail: { storage: nextStorage } }));
@@ -1480,11 +1848,14 @@ export async function switchToActivatedStorageDevice(
 }
 
 /**
- * Switches cleanly from the current iCloud account to another saved iCloud account.
+ * Switches the active iCloud / Gmail account INSIDE the current active physical phone:
+ * - Never changes the phone's hardware, wallpaper, or registration-locked core apps
+ *   (Storage, Polanco, Shopit, BTCgo, Polynational, Garage, MoniPay).
+ * - Swaps only cloud-synced apps & media (Music, Photos, Mail, Messages, Notes, social apps, etc.)
+ *   between accounts.
  */
 export async function switchToICloudAccount(
-  targetAccountId: string,
-  preferredDeviceId?: string
+  targetAccountId: string
 ): Promise<ICloudAccountProfile | null> {
   const accounts = readICloudAccounts();
   const target = accounts.find((a) => a.id === targetAccountId);
@@ -1493,67 +1864,30 @@ export async function switchToICloudAccount(
   const currentId = getActiveICloudAccountId();
   if (currentId === targetAccountId) return target;
 
-  // 1. Save full snapshot of current account
+  // 1. Save outgoing account's snapshot (and current device snapshot)
   await saveCurrentICloudSnapshot(true);
 
-  // 2. Wipe all non-reserved localStorage keys (computer keys & global state remain intact)
-  const keysToClear: string[] = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const k = localStorage.key(i);
-    if (k && !isGlobalReservedKey(k)) keysToClear.push(k);
-  }
-  keysToClear.forEach((k) => localStorage.removeItem(k));
+  // 2. Restore ONLY cloud-synced apps/media from target account onto the CURRENT phone
+  await restoreCloudSyncedDataOnly(target.id);
 
-  // 3. Restore target snapshot if available (with device-level fallback if present)
-  let snapshot = await getHeavyItem<ICloudDeviceSnapshot>(`icloud_snapshot_${target.id}`);
-  if (!snapshot && preferredDeviceId) {
-    snapshot = await getHeavyItem<ICloudDeviceSnapshot>(`device_snapshot_${preferredDeviceId}`);
-  }
-  if (snapshot) {
-    for (const [k, v] of Object.entries(snapshot.localStorageData || {})) {
-      if (!isGlobalReservedKey(k)) {
-        try {
-          localStorage.setItem(k, v);
-        } catch {
-          // ignore
-        }
-      }
-    }
-    await saveShopitProductsToIDB(Array.isArray(snapshot.shopitProducts) ? snapshot.shopitProducts : []);
-    if (snapshot.polancoVehicleImages) {
-      for (const [vid, imgs] of Object.entries(snapshot.polancoVehicleImages)) {
-        if (Array.isArray(imgs) && imgs.length > 0) {
-          await saveVehicleImagesToDB(vid, imgs);
-        }
-      }
-    }
-    if (Array.isArray(snapshot.uploadedPhotos)) {
-      await setHeavyItem('ios_uploaded_photos', snapshot.uploadedPhotos);
-    }
-    if (snapshot.iosPhotos !== undefined) {
-      await setHeavyItem('ios_photos', snapshot.iosPhotos);
-    }
-    if (snapshot.systemWallpaper) {
-      await setHeavyItem('systemWallpaper', snapshot.systemWallpaper);
-    }
-  } else {
-    await saveShopitProductsToIDB([]);
-  }
-
-  // 4. Mark target active and apply identity
+  // 3. Mark target active on the current phone & record in this phone's account list
   localStorage.setItem(ICLOUD_ACTIVE_ID_KEY, target.id);
   const updatedAccounts = accounts.map((a) =>
     a.id === target.id ? { ...a, lastActiveAt: Date.now() } : a
   );
   writeICloudAccounts(updatedAccounts);
+  const currentDevId = getCurrentDeviceId();
+  if (currentDevId) {
+    addAccountToCurrentDevice(target.id, currentDevId);
+  }
   applyProfileIdentityToDevice(target);
+
+  // 4. Refresh current device's saved snapshot so switching phones & back preserves this active account
+  await saveCurrentICloudSnapshot(true).catch(() => {});
 
   window.dispatchEvent(new Event(SHOPIT_PRODUCTS_UPDATED_EVENT));
   window.dispatchEvent(new Event(POLANCO_INVENTORY_EVENT));
   window.dispatchEvent(new Event('monipay_external_update'));
-  window.dispatchEvent(new CustomEvent(DEVICE_MODEL_UPDATED_EVENT, { detail: { model: readDeviceModel() } }));
-  window.dispatchEvent(new CustomEvent(PHONE_CHASSIS_COLOR_UPDATED_EVENT, { detail: { color: readPhoneChassisColor() } }));
-  window.dispatchEvent(new CustomEvent(DEVICE_STORAGE_UPDATED_EVENT, { detail: { storage: readDeviceStorage() } }));
   window.dispatchEvent(new Event(ICLOUD_UPDATED_EVENT));
 
   return target;

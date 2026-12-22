@@ -910,24 +910,36 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
     }, 3000);
   };
 
-  // Instant MoniPay Account Lookup on enter account
+  // Strict MoniPay Account Lookup: checks the current MoniPay account number and resolves to Settings name
   useEffect(() => {
-    if (bridgeAccount.trim().length === 10) {
+    const cleanAcct = bridgeAccount.trim();
+    if (cleanAcct.length === 10) {
       setIsValidatingBridge(true);
       setBridgeError('');
-      
+      setBridgeResolvedName('');
+
       const waitTimer = setTimeout(() => {
         setIsValidatingBridge(false);
-        // Check if account matches standard MoniPay users (Edward Azubuike) or contains numbers
-        const suffix = bridgeAccount.slice(-3);
-        setBridgeResolvedName('Edward Azubuike');
-      }, 1000);
+        const currentMonipayAcct = (localStorage.getItem('monipay_account_number') || '2049583192').trim();
+        if (cleanAcct === currentMonipayAcct) {
+          const fn = (localStorage.getItem('ios_firstName') || '').trim();
+          const ln = (localStorage.getItem('ios_lastName') || '').trim();
+          const settingsFullName = `${fn} ${ln}`.trim() || profile.name || 'Account Holder';
+          setBridgeResolvedName(settingsFullName);
+          setBridgeError('');
+        } else {
+          setBridgeResolvedName('');
+          setBridgeError('Account number not found in MoniPay. Enter your current MoniPay account number.');
+        }
+      }, 600);
 
       return () => clearTimeout(waitTimer);
     } else {
+      setIsValidatingBridge(false);
       setBridgeResolvedName('');
+      setBridgeError('');
     }
-  }, [bridgeAccount]);
+  }, [bridgeAccount, profile.name]);
 
   // Fintech Bridge send handler
   const handleAuthorizeBridge = () => {
@@ -937,12 +949,13 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
       setBridgeError('Please enter a valid transfer amount.');
       return;
     }
-    if (bridgeAccount.length !== 10) {
+    if (bridgeAccount.trim().length !== 10) {
       setBridgeError('MoniPay account number must be exactly 10 digits.');
       return;
     }
-    if (!bridgeResolvedName) {
-      setBridgeError('Could not resolve account owner name.');
+    const currentMonipayAcct = (localStorage.getItem('monipay_account_number') || '2049583192').trim();
+    if (bridgeAccount.trim() !== currentMonipayAcct || !bridgeResolvedName) {
+      setBridgeError('Account number does not match the current MoniPay account.');
       return;
     }
 
@@ -1757,16 +1770,28 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
               </div>
 
               {/* Resolved Payee Box */}
-              {bridgeAccount.length === 10 && (
-                <div className="p-3 bg-[#0E1736] rounded-xl border border-white/5 flex justify-between items-center animate-fadeIn" id="pn_bridge_payee_box">
-                  <div>
-                    <span className="text-[7.5px] uppercase tracking-wider text-slate-500 font-mono block">Resolved Payee Name</span>
-                    <p className="text-xs font-black text-amber-400">{bridgeResolvedName || 'Edward Azubuike'}</p>
+              {bridgeAccount.length === 10 && !isValidatingBridge && (
+                bridgeResolvedName ? (
+                  <div className="p-3 bg-[#0E1736] rounded-xl border border-emerald-500/25 flex justify-between items-center animate-fadeIn" id="pn_bridge_payee_box">
+                    <div>
+                      <span className="text-[7.5px] uppercase tracking-wider text-slate-500 font-mono block">Resolved Payee Name</span>
+                      <p className="text-xs font-black text-amber-400">{bridgeResolvedName}</p>
+                    </div>
+                    <span className="text-[8px] bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-bold px-2 py-0.5 rounded-full select-none">
+                      Matched ✓
+                    </span>
                   </div>
-                  <span className="text-[8px] bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-bold px-2 py-0.5 rounded-full select-none">
-                    Matched ✓
-                  </span>
-                </div>
+                ) : (
+                  <div className="p-3 bg-red-500/10 rounded-xl border border-red-500/25 flex justify-between items-center animate-fadeIn" id="pn_bridge_payee_error_box">
+                    <div>
+                      <span className="text-[7.5px] uppercase tracking-wider text-red-300/80 font-mono block">Account Verification Failed</span>
+                      <p className="text-[11px] font-bold text-red-400">{bridgeError || 'Account number not found in MoniPay.'}</p>
+                    </div>
+                    <span className="text-[8px] bg-red-500/15 border border-red-500/30 text-red-300 font-bold px-2 py-0.5 rounded-full select-none shrink-0">
+                      Not Matched
+                    </span>
+                  </div>
+                )
               )}
 
               <div>
@@ -1792,8 +1817,10 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
                 const isInsufficient =
                   wallets.ngn <= 0 ||
                   (Number.isFinite(parsedAmt) && parsedAmt > wallets.ngn);
+                const isAcctInvalid =
+                  bridgeAccount.length !== 10 || isValidatingBridge || !bridgeResolvedName;
                 const isDisabled =
-                  !Number.isFinite(parsedAmt) || parsedAmt <= 0 || isInsufficient;
+                  !Number.isFinite(parsedAmt) || parsedAmt <= 0 || isInsufficient || isAcctInvalid;
                 return (
                   <>
                     {isInsufficient && (
@@ -1811,7 +1838,13 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
                           : 'bg-gradient-to-r from-amber-600 to-amber-400 text-slate-950 hover:from-amber-500 active:scale-95 cursor-pointer'
                       }`}
                     >
-                      {isInsufficient ? 'Insufficient Balance' : 'Confirm Cross-App Transfer'}
+                      {isInsufficient
+                        ? 'Insufficient Balance'
+                        : isValidatingBridge
+                          ? 'Verifying Account...'
+                          : bridgeAccount.length === 10 && !bridgeResolvedName
+                            ? 'Invalid Account Number'
+                            : 'Confirm Cross-App Transfer'}
                     </button>
                   </>
                 );
@@ -1915,7 +1948,7 @@ export const PolynationalApp: React.FC<PolynationalAppProps> = ({
               <div className="space-y-3">
                 <div className="flex justify-between items-center text-xs">
                   <span className="text-slate-400">Sim. Legal Entity Account</span>
-                  <span className="font-extrabold text-white font-mono uppercase">Edward Azubuike (Local)</span>
+                  <span className="font-extrabold text-white font-mono uppercase">{profile.name} (Local)</span>
                 </div>
                 <div className="flex justify-between items-center text-xs">
                   <span className="text-slate-400">SWIFT Routing Terminal</span>
