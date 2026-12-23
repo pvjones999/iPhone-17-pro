@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Cloud,
   Image as ImageIcon,
+  Lock,
   Mail,
   Smartphone,
   Sparkles,
@@ -13,11 +14,14 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ALWAYS_KEPT_APP_IDS,
   ActivateNewDeviceHardwareConfig,
   ICloudAccountProfile,
   RESETTABLE_APP_GROUPS,
   completeICloudSetupAndActivate,
   findICloudAccountByEmail,
+  isAlwaysKeptAppGroup,
+  withAlwaysKeptAppIds,
 } from '../lib/icloudSystem';
 import { formatChassisColorLabel } from '../lib/shopitDb';
 import { formatDeviceModelLabel, readAndroidPhoneName, readDeviceModel } from '../lib/hardware';
@@ -64,7 +68,9 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
 }) => {
   const [progress, setProgress] = useState(0);
   const [step, setStep] = useState<'icloud' | 'email' | 'email_name' | 'starting'>('icloud');
-  const [activateKeptAppIds, setActivateKeptAppIds] = useState<string[]>([]);
+  const [activateKeptAppIds, setActivateKeptAppIds] = useState<string[]>(() => [
+    ...ALWAYS_KEPT_APP_IDS,
+  ]);
 
   // Setup Wizard Form Fields
   const [icloudName, setIcloudName] = useState('');
@@ -154,7 +160,7 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
   // Reset wizard fields whenever setup_wizard or activate_select_apps starts
   useEffect(() => {
     if (mode.type === 'activate_select_apps') {
-      setActivateKeptAppIds([]);
+      setActivateKeptAppIds([...ALWAYS_KEPT_APP_IDS]);
     }
     if (mode.type === 'setup_wizard') {
       setStep(isAndroidTarget ? 'email' : 'icloud');
@@ -280,6 +286,7 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
     const isAndroidActivate = mode.device.model === 'android' || mode.device.model === 'samsungZFold8';
     const isSamsungActivate = mode.device.model === 'samsungZFold8';
     const toggleActivateItem = (id: string) => {
+      if (isAlwaysKeptAppGroup(id)) return;
       setActivateKeptAppIds((prev) =>
         prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
       );
@@ -343,7 +350,9 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setActivateKeptAppIds(ACTIVATE_APP_GROUPS.map((g) => g.id))}
+                onClick={() =>
+                  setActivateKeptAppIds(withAlwaysKeptAppIds(ACTIVATE_APP_GROUPS.map((g) => g.id)))
+                }
                 className="text-[10.5px] font-bold text-[#007AFF] cursor-pointer"
               >
                 Select All
@@ -351,7 +360,7 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
               <span className="text-zinc-300">|</span>
               <button
                 type="button"
-                onClick={() => setActivateKeptAppIds([])}
+                onClick={() => setActivateKeptAppIds([...ALWAYS_KEPT_APP_IDS])}
                 className="text-[10.5px] font-bold text-zinc-500 cursor-pointer"
               >
                 Start Fresh
@@ -361,14 +370,21 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
 
           <div className="bg-white rounded-2xl border border-zinc-200/80 divide-y divide-zinc-100 overflow-hidden shadow-2xs">
             {ACTIVATE_APP_GROUPS.map((group) => {
-              const isAdded = activateKeptAppIds.includes(group.id);
+              const isLocked = isAlwaysKeptAppGroup(group.id);
+              const isAdded = isLocked || activateKeptAppIds.includes(group.id);
               return (
                 <button
                   key={group.id}
                   type="button"
+                  disabled={isLocked}
+                  aria-disabled={isLocked}
                   onClick={() => toggleActivateItem(group.id)}
-                  className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left transition cursor-pointer ${
-                    isAdded ? 'bg-emerald-50/45' : 'hover:bg-zinc-50'
+                  className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left transition ${
+                    isLocked
+                      ? 'bg-emerald-50/60 cursor-default'
+                      : isAdded
+                        ? 'bg-emerald-50/45 cursor-pointer'
+                        : 'hover:bg-zinc-50 cursor-pointer'
                   }`}
                 >
                   <div className="min-w-0 flex-1">
@@ -381,17 +397,20 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
                       </span>
                     </div>
                     <p className="text-[10px] text-zinc-500 truncate mt-0.5">
-                      {group.description}
+                      {isLocked
+                        ? `${group.description} · Synced across all devices`
+                        : group.description}
                     </p>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
                     <span
-                      className={`text-[9.5px] font-bold uppercase ${
+                      className={`text-[9.5px] font-bold uppercase flex items-center gap-1 ${
                         isAdded ? 'text-emerald-600' : 'text-zinc-400'
                       }`}
                     >
-                      {isAdded ? 'Add' : 'Fresh'}
+                      {isLocked && <Lock className="w-2.5 h-2.5" />}
+                      {isLocked ? 'Always Kept' : isAdded ? 'Add' : 'Fresh'}
                     </span>
                     <div
                       className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition ${
@@ -413,7 +432,9 @@ export const IPhoneSetupOverlay: React.FC<IPhoneSetupOverlayProps> = ({
           <button
             id="activate_iphone_continue_btn"
             type="button"
-            onClick={() => onConfirmActivateApps?.(activateKeptAppIds, mode.device)}
+            onClick={() =>
+              onConfirmActivateApps?.(withAlwaysKeptAppIds(activateKeptAppIds), mode.device)
+            }
             className="w-full py-3 rounded-2xl bg-[#007AFF] hover:bg-[#0066D6] text-white text-[13px] font-bold active:scale-[0.99] transition cursor-pointer shadow-sm flex items-center justify-center gap-1.5"
           >
             Continue Activate {isAndroidActivate ? modelLabel : 'iPhone'} <ChevronRight className="w-4 h-4" />

@@ -126,6 +126,26 @@ const GLOBAL_RESERVED_LS_KEYS = new Set<string>([
   'simulatedTimeOffset',
 ]);
 
+// Core finance apps that stay permanently ticked, cannot be unticked during reset/activation,
+// and stay live and consistent across ALL devices.
+export const ALWAYS_KEPT_APP_IDS = ['monipay', 'polynational', 'btcgo'] as const;
+export const ALWAYS_KEPT_APP_ID_SET = new Set<string>(ALWAYS_KEPT_APP_IDS);
+
+export function isAlwaysKeptAppGroup(groupId: string): boolean {
+  return ALWAYS_KEPT_APP_ID_SET.has(groupId);
+}
+
+export function withAlwaysKeptAppIds(ids: string[]): string[] {
+  return Array.from(new Set([...ALWAYS_KEPT_APP_IDS, ...ids]));
+}
+
+export function isAlwaysKeptFinanceKey(k: string): boolean {
+  if (k === 'polynationalBalance') return true;
+  return RESETTABLE_APP_GROUPS.some(
+    (g) => ALWAYS_KEPT_APP_ID_SET.has(g.id) && keyMatchesAppGroup(k, g)
+  );
+}
+
 // Core finance/store/inventory apps that stay anchored to the active phone's registration
 // when signing into or switching between iCloud / Gmail accounts on the same phone.
 export const PROTECTED_ON_CLOUD_SWITCH_GROUP_IDS = new Set<string>([
@@ -176,6 +196,7 @@ function isGlobalReservedKey(k: string): boolean {
 export function isProtectedOnCloudSwitchKey(k: string): boolean {
   if (isGlobalReservedKey(k)) return true;
   if (HARDWARE_PROTECTED_LS_KEYS.has(k)) return true;
+  if (isAlwaysKeptFinanceKey(k)) return true;
   return RESETTABLE_APP_GROUPS.some(
     (g) => PROTECTED_ON_CLOUD_SWITCH_GROUP_IDS.has(g.id) && keyMatchesAppGroup(k, g)
   );
@@ -208,7 +229,7 @@ export const RESETTABLE_APP_GROUPS: ResettableAppGroup[] = [
     category: 'Finance',
     description: 'Global USD/GBP/EUR wallets & transfer history',
     prefixes: ['polynational_'],
-    exactKeys: [],
+    exactKeys: ['polynationalBalance'],
   },
   {
     id: 'ferizon',
@@ -1237,18 +1258,19 @@ export async function executeSelectiveDeviceReset(
   // Lock snapshots while selective wipe is in progress so partial data never overwrites the old phone's snapshot
   localStorage.setItem(SELECTIVE_RESET_LOCK_KEY, 'true');
 
-  const filteredKept = options?.excludeWallpaper
+  const baseKept = options?.excludeWallpaper
     ? keptAppIds.filter((id) => id !== 'wallpaper')
     : keptAppIds;
+  const filteredKept = withAlwaysKeptAppIds(baseKept);
 
   const keptSet = new Set(filteredKept);
   const keptGroups = RESETTABLE_APP_GROUPS.filter((g) => keptSet.has(g.id));
 
-  // Collect keys to remove (everything not reserved and not matched by a kept app)
+  // Collect keys to remove (everything not reserved, not always-kept finance, and not matched by a kept app)
   const keysToRemove: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
-    if (!k || isGlobalReservedKey(k)) continue;
+    if (!k || isGlobalReservedKey(k) || isAlwaysKeptFinanceKey(k)) continue;
     const isKept = keptGroups.some((g) => keyMatchesAppGroup(k, g));
     if (!isKept) {
       keysToRemove.push(k);
@@ -1715,11 +1737,12 @@ export async function switchToActivatedStorageDevice(
       const keysToClear: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && !isGlobalReservedKey(k)) keysToClear.push(k);
+        // Keep global keys AND live MoniPay/Polynational/BTCgo state consistent across all devices
+        if (k && !isGlobalReservedKey(k) && !isAlwaysKeptFinanceKey(k)) keysToClear.push(k);
       }
       keysToClear.forEach((k) => localStorage.removeItem(k));
       for (const [k, v] of Object.entries(targetSnapshot.localStorageData || {})) {
-        if (!isGlobalReservedKey(k)) {
+        if (!isGlobalReservedKey(k) && !isAlwaysKeptFinanceKey(k)) {
           try {
             localStorage.setItem(k, v);
           } catch {}

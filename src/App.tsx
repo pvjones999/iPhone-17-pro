@@ -24,6 +24,7 @@ import {
   sanitizeMailsForDevice,
   switchToActivatedStorageDevice,
   switchToICloudAccount,
+  withAlwaysKeptAppIds,
 } from './lib/icloudSystem';
 import {
   DEFAULT_ANDROID_BATTERY_MAH,
@@ -712,7 +713,9 @@ export default function App() {
 
     const onTriggerDeviceReset = async (e: Event) => {
       const detail = (e as CustomEvent<{ keptAppIds?: string[] }>).detail;
-      const keptAppIds = Array.isArray(detail?.keptAppIds) ? detail.keptAppIds : [];
+      const keptAppIds = withAlwaysKeptAppIds(
+        Array.isArray(detail?.keptAppIds) ? detail.keptAppIds : []
+      );
       setOpenApps([]);
       setActiveApp(null);
       setIsSwitcherOpen(false);
@@ -1265,6 +1268,7 @@ export default function App() {
                   setSetupOverlayMode({ type: 'setup_wizard', source: 'reset' });
                 }}
                 onConfirmActivateApps={async (keptAppIds, device) => {
+                  const enforcedKeptIds = withAlwaysKeptAppIds(keptAppIds);
                   const outgoingAccountId = getActiveICloudAccountId();
                   const preResetDevices = ensureBaseDeviceSeededInStorage(outgoingAccountId)
                     .filter(isUsableStorageDevice)
@@ -1282,10 +1286,10 @@ export default function App() {
                   };
                   setSetupOverlayMode({
                     type: 'activate_loading',
-                    keptAppIds,
+                    keptAppIds: enforcedKeptIds,
                     device: enrichedDevice,
                   });
-                  await executeSelectiveDeviceReset(keptAppIds, { excludeWallpaper: true });
+                  await executeSelectiveDeviceReset(enforcedKeptIds, { excludeWallpaper: true });
                   setDeviceModel(enrichedDevice.model);
                   setPhoneChassisColor(enrichedDevice.color);
                   setDeviceStorage(enrichedDevice.storage);

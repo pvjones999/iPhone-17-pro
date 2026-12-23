@@ -4,10 +4,16 @@ import {
   Check,
   ChevronLeft,
   Image as ImageIcon,
+  Lock,
   RotateCcw,
   ShieldCheck,
 } from 'lucide-react';
-import { RESETTABLE_APP_GROUPS } from '../lib/icloudSystem';
+import {
+  ALWAYS_KEPT_APP_IDS,
+  RESETTABLE_APP_GROUPS,
+  isAlwaysKeptAppGroup,
+  withAlwaysKeptAppIds,
+} from '../lib/icloudSystem';
 import { DEFAULT_WALLPAPER, getWallpaperStyle } from '../lib/wallpaper';
 import { getHeavyItem } from '../lib/db';
 import { readAndroidPhoneName, readDeviceModel } from '../lib/hardware';
@@ -23,7 +29,7 @@ export const SettingsResetView: React.FC<SettingsResetViewProps> = ({
   onBack,
   onStartReset,
 }) => {
-  const [keptAppIds, setKeptAppIds] = useState<string[]>([]);
+  const [keptAppIds, setKeptAppIds] = useState<string[]>(() => [...ALWAYS_KEPT_APP_IDS]);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [activeWallpaper, setActiveWallpaper] = useState<string>(
     () =>
@@ -43,6 +49,7 @@ export const SettingsResetView: React.FC<SettingsResetViewProps> = ({
   }, [activeWallpaper]);
 
   const toggleItem = (id: string) => {
+    if (isAlwaysKeptAppGroup(id)) return;
     setKeptAppIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
@@ -97,7 +104,9 @@ export const SettingsResetView: React.FC<SettingsResetViewProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setKeptAppIds(RESETTABLE_APP_GROUPS.map((g) => g.id))}
+                onClick={() =>
+                  setKeptAppIds(withAlwaysKeptAppIds(RESETTABLE_APP_GROUPS.map((g) => g.id)))
+                }
                 className="text-[10.5px] font-bold text-sky-600 cursor-pointer"
               >
                 Keep All
@@ -105,7 +114,7 @@ export const SettingsResetView: React.FC<SettingsResetViewProps> = ({
               <span className="text-zinc-300">|</span>
               <button
                 type="button"
-                onClick={() => setKeptAppIds([])}
+                onClick={() => setKeptAppIds([...ALWAYS_KEPT_APP_IDS])}
                 className="text-[10.5px] font-bold text-rose-600 cursor-pointer"
               >
                 Reset All
@@ -159,14 +168,21 @@ export const SettingsResetView: React.FC<SettingsResetViewProps> = ({
           </p>
           <div className="bg-white rounded-2xl border border-zinc-200/80 divide-y divide-zinc-100 overflow-hidden shadow-2xs">
             {APP_ONLY_GROUPS.map((group) => {
-              const isKept = keptAppIds.includes(group.id);
+              const isLocked = isAlwaysKeptAppGroup(group.id);
+              const isKept = isLocked || keptAppIds.includes(group.id);
               return (
                 <button
                   key={group.id}
                   type="button"
+                  disabled={isLocked}
+                  aria-disabled={isLocked}
                   onClick={() => toggleItem(group.id)}
-                  className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left transition cursor-pointer ${
-                    isKept ? 'bg-emerald-50/45' : 'hover:bg-zinc-50'
+                  className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left transition ${
+                    isLocked
+                      ? 'bg-emerald-50/60 cursor-default'
+                      : isKept
+                        ? 'bg-emerald-50/45 cursor-pointer'
+                        : 'hover:bg-zinc-50 cursor-pointer'
                   }`}
                 >
                   <div className="min-w-0 flex-1">
@@ -179,17 +195,20 @@ export const SettingsResetView: React.FC<SettingsResetViewProps> = ({
                       </span>
                     </div>
                     <p className="text-[10px] text-zinc-500 truncate mt-0.5">
-                      {group.description}
+                      {isLocked
+                        ? `${group.description} · Synced across all devices`
+                        : group.description}
                     </p>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
                     <span
-                      className={`text-[9.5px] font-bold uppercase ${
+                      className={`text-[9.5px] font-bold uppercase flex items-center gap-1 ${
                         isKept ? 'text-emerald-600' : 'text-rose-500'
                       }`}
                     >
-                      {isKept ? 'Keep' : 'Reset'}
+                      {isLocked && <Lock className="w-2.5 h-2.5" />}
+                      {isLocked ? 'Always Kept' : isKept ? 'Keep' : 'Reset'}
                     </span>
                     <div
                       className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition ${
@@ -253,7 +272,7 @@ export const SettingsResetView: React.FC<SettingsResetViewProps> = ({
                 type="button"
                 onClick={() => {
                   setConfirmOpen(false);
-                  onStartReset(keptAppIds);
+                  onStartReset(withAlwaysKeptAppIds(keptAppIds));
                 }}
                 className="w-full py-2.5 rounded-xl bg-rose-600 text-white text-[12px] font-bold active:scale-[0.99] transition cursor-pointer"
               >
