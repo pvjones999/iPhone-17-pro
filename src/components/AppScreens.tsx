@@ -77,6 +77,7 @@ import { XApp } from './XApp';
 import { FacebookApp } from './FacebookApp';
 import { MetaBusinessSuiteApp } from './MetaBusinessSuiteApp';
 import { SettingsResetView } from './SettingsResetView';
+import { IPhoneSettingsView } from './IPhoneSettingsView';
 import { SettingsICloudView } from './SettingsICloudView';
 import { AppStoreUpdatesView } from './AppStoreUpdatesView';
 import { FilesApp } from './FilesApp';
@@ -5820,6 +5821,87 @@ export const AppScreens: React.FC<AppScreensProps> = ({
             </div>
           </div>
         </div>
+      );
+    }
+
+    if (!isAndroid) {
+      return (
+        <>
+          <IPhoneSettingsView
+            firstName={firstName}
+            setFirstName={setFirstName}
+            lastName={lastName}
+            setLastName={setLastName}
+            activeICloudProfile={activeICloudProfile}
+            activeICloudAvatar={activeICloudAvatar}
+            deviceModel={deviceModel}
+            deviceDisplayName={deviceDisplayName}
+            deviceName={deviceName}
+            updateDeviceName={updateDeviceName}
+            chassisColor={chassisColor}
+            deviceStorage={deviceStorage}
+            isModernShell={isModernShell}
+            isIPhone18Pro={isIPhone18Pro}
+            connectivity={connectivity}
+            toggleConnectivity={toggleConnectivity}
+            isDeviceMuted={isDeviceMuted}
+            toggleDeviceMute={toggleDeviceMute}
+            faceIdEnabled={faceIdEnabled}
+            passcodeEnabled={passcodeEnabled}
+            passcodeType={passcodeType}
+            formatPasscodeLabel={formatPasscodeLabel}
+            battery={battery}
+            actionButtonConfig={actionButtonConfig}
+            formatActionButtonSummary={formatActionButtonSummary}
+            wallpaper={wallpaper}
+            applyWallpaperWithFoldPrompt={applyWallpaperWithFoldPrompt}
+            handleWallpaperFileChange={handleWallpaperFileChange}
+            isImageWallpaper={isImageWallpaper}
+            getWallpapersForDevice={getWallpapersForDevice}
+            getWallpaperStyle={getWallpaperStyle}
+            defaultWallpaper={DEFAULT_WALLPAPER}
+            systemTime={systemTime}
+            setSystemTime={setSystemTime}
+            onChangeTime={onChangeTime}
+            gcBrand={gcBrand}
+            setGcBrand={setGcBrand}
+            gcAmount={gcAmount}
+            setGcAmount={setGcAmount}
+            gcCustomBrand={gcCustomBrand}
+            setGcCustomBrand={setGcCustomBrand}
+            gcECode={gcECode}
+            setGcECode={setGcECode}
+            gcPin={gcPin}
+            setGcPin={setGcPin}
+            gcVaultNotice={gcVaultNotice}
+            gcVaultRefresh={gcVaultRefresh}
+            setGcVaultRefresh={setGcVaultRefresh}
+            handleSaveGiftCard={handleSaveGiftCard}
+            onOpenICloud={() => setIsICloudSettingsOpen(true)}
+            onOpenFaceIdPasscode={() => {
+              setDraftPasscodeType(passcodeType);
+              setDraftPasscodePin('');
+              setPasscodeFormNotice(null);
+              setIsFaceIdPasscodeOpen(true);
+            }}
+            onOpenBattery={() => setIsBatterySettingsOpen(true)}
+            onOpenHardware={() => setIsHardwareUpgradeOpen(true)}
+            onOpenReset={() => setIsResetSettingsOpen(true)}
+            onOpenActionButton={() => {
+              setActionAppSearch('');
+              setIsActionButtonSettingsOpen(true);
+            }}
+            onOpenPolancoAdmin={() => setIsPolancoAdminOpen(true)}
+            onTriggerNotification={onTriggerNotification}
+            addLog={addLog}
+          />
+          <PolancoAdminModal
+            isOpen={isPolancoAdminOpen}
+            onClose={() => setIsPolancoAdminOpen(false)}
+            onTriggerNotification={onTriggerNotification}
+            addLog={addLog}
+          />
+        </>
       );
     }
 

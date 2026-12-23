@@ -280,8 +280,26 @@ export const ControlCenter: React.FC<ControlCenterProps> = React.memo(({
     const next = String(airdrop);
     if (localStorage.getItem('cc_airdrop') !== next) {
       localStorage.setItem('cc_airdrop', next);
+      if (next === 'false') {
+        localStorage.setItem('ios_airdrop_mode', 'off');
+      } else if (localStorage.getItem('ios_airdrop_mode') === 'off') {
+        localStorage.setItem('ios_airdrop_mode', 'contacts');
+      }
+      window.dispatchEvent(new Event('ios_airdrop_updated'));
     }
   }, [airdrop]);
+
+  useEffect(() => {
+    const syncAirDrop = () => {
+      setAirdrop(localStorage.getItem('cc_airdrop') !== 'false');
+    };
+    window.addEventListener('ios_airdrop_updated', syncAirDrop);
+    window.addEventListener('storage', syncAirDrop);
+    return () => {
+      window.removeEventListener('ios_airdrop_updated', syncAirDrop);
+      window.removeEventListener('storage', syncAirDrop);
+    };
+  }, []);
 
   useEffect(() => {
     const next = String(orientationLock);
