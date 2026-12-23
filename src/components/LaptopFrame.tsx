@@ -243,6 +243,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
 
   // Virtual Mouse Cursor & Trackpad (move, double-tap to open, double-tap-and-hold to scroll)
   const screenRef = useRef<HTMLDivElement>(null);
+  const screenContentRef = useRef<HTMLDivElement>(null);
   const recorderRef = useRef<SyntheticScreenRecorderHandle | null>(null);
   const [cursorPos, setCursorPos] = useState<{ x: number; y: number }>({ x: 50, y: 45 });
   const [isTrackpadMoving, setIsTrackpadMoving] = useState(false);
@@ -434,6 +435,24 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
     [launchProgram]
   );
 
+  const getElementUnderCursor = useCallback(
+    (clientX: number, clientY: number): HTMLElement | null => {
+      const contentEl = screenContentRef.current;
+      const prevPointerEvents = contentEl ? contentEl.style.pointerEvents : '';
+      if (contentEl && isMouseOnly) {
+        contentEl.style.pointerEvents = 'auto';
+      }
+      try {
+        return document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+      } finally {
+        if (contentEl && isMouseOnly) {
+          contentEl.style.pointerEvents = prevPointerEvents;
+        }
+      }
+    },
+    [isMouseOnly]
+  );
+
   const scrollElementUnderCursor = useCallback(
     (dx: number, dy: number) => {
       const screenEl = screenRef.current;
@@ -442,7 +461,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
       const clientX = rect.left + (cursorPos.x / 100) * rect.width;
       const clientY = rect.top + (cursorPos.y / 100) * rect.height;
 
-      let node = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+      let node = getElementUnderCursor(clientX, clientY);
       while (node && screenEl.contains(node)) {
         const cs = window.getComputedStyle(node);
         const canScrollY =
@@ -459,7 +478,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
         node = node.parentElement;
       }
     },
-    [cursorPos]
+    [cursorPos, getElementUnderCursor]
   );
 
   const updateRangeInputFromClientX = useCallback((input: HTMLInputElement, clientX: number) => {
@@ -488,10 +507,10 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
   }, []);
 
   const fireVirtualClickAtCursor = useCallback(
-    (isRightClick = false, forceOpenDesktopApp = false) => {
-      if (!isRightClick) {
+    (isRightClick = false, forceOpenDesktopApp = false, bypassDebounce = false) => {
+      if (!isRightClick && !bypassDebounce) {
         const now = Date.now();
-        if (now - lastVirtualClickTimeRef.current < 260) {
+        if (now - lastVirtualClickTimeRef.current < 240) {
           return;
         }
         lastVirtualClickTimeRef.current = now;
@@ -502,7 +521,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
       const clientX = rect.left + (cursorPos.x / 100) * rect.width;
       const clientY = rect.top + (cursorPos.y / 100) * rect.height;
 
-      const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+      const el = getElementUnderCursor(clientX, clientY);
       if (!el || !screenEl.contains(el)) return;
 
       if (isRightClick) {
@@ -538,11 +557,43 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
         }
       }
 
-      el.focus?.();
-      el.click();
+      const contentEl = screenContentRef.current;
+      const prevPe = contentEl ? contentEl.style.pointerEvents : '';
+      if (contentEl && isMouseOnly) {
+        contentEl.style.pointerEvents = 'auto';
+      }
+      try {
+        el.focus?.();
+        el.click();
+      } finally {
+        if (contentEl && isMouseOnly) {
+          contentEl.style.pointerEvents = prevPe;
+        }
+      }
     },
-    [cursorPos, handleDesktopIconPress, launchProgram, showToast, updateRangeInputFromClientX]
+    [cursorPos, getElementUnderCursor, handleDesktopIconPress, isMouseOnly, launchProgram, showToast, updateRangeInputFromClientX]
   );
+
+  // Allow tapping the physical Left arrow key once to click/open under the cursor (when not typing)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowLeft' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (
+        active &&
+        (active.tagName === 'INPUT' ||
+          active.tagName === 'TEXTAREA' ||
+          active.tagName === 'SELECT' ||
+          active.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      fireVirtualClickAtCursor(false, true, true);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [fireVirtualClickAtCursor]);
 
   // Trackpad pointer handlers:
   // - Single drag moves cursor smoothly
@@ -562,7 +613,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
         const sRect = screenEl.getBoundingClientRect();
         const clientX = sRect.left + (cursorPos.x / 100) * sRect.width;
         const clientY = sRect.top + (cursorPos.y / 100) * sRect.height;
-        const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+        const el = getElementUnderCursor(clientX, clientY);
         if (el && screenEl.contains(el) && el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'range') {
           const rangeEl = el as HTMLInputElement;
           sliderDragRef.current = {
@@ -1372,6 +1423,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
         >
           {/* Screen Content Wrapper (pointer-events-none when Mouse Only so user MUST use trackpad mouse!) */}
           <div
+            ref={screenContentRef}
             className={`w-full h-full relative flex flex-col ${isMouseOnly ? 'pointer-events-none' : ''}`}
             style={getComputerWallpaperStyle(activeWallpaper)}
           >
@@ -1939,7 +1991,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
                   type="button"
                   id="laptop_left_click_btn"
                   onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => fireVirtualClickAtCursor(false, true)}
+                  onClick={() => fireVirtualClickAtCursor(false, true, true)}
                   className={`flex-1 h-full hover:bg-white/15 active:bg-sky-500/40 text-[7px] font-bold uppercase tracking-wider cursor-pointer ${
                     isLightBody ? 'text-zinc-800/70' : 'text-white/55'
                   } ${isClassicBezel ? 'border-r border-black/35' : 'border-r border-black/10'}`}

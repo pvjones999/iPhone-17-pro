@@ -340,7 +340,7 @@ export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
                   {confirmDeleteAccount.icloudName} · {confirmDeleteAccount.icloudEmail}
                 </p>
                 <p className="text-[11px] text-zinc-500 mt-1 leading-snug">
-                  All information linked to this account (Music, Photos, Mail, Messages, Notes, social apps, and backup) will be permanently deleted. Your always-kept apps (Polynational, MoniPay, BTCgo) and device-kept items stay safe.
+                  All information linked to this account (Music, Photos, Mail, Messages, Notes, social apps, and backup) will be permanently deleted. Your always-kept apps (Polynational, MoniPay, BTCgo, Gobet) and device-kept items stay safe.
                 </p>
               </div>
             </div>

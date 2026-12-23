@@ -128,7 +128,7 @@ const GLOBAL_RESERVED_LS_KEYS = new Set<string>([
 
 // Core finance apps that stay permanently ticked, cannot be unticked during reset/activation,
 // and stay live and consistent across ALL devices.
-export const ALWAYS_KEPT_APP_IDS = ['monipay', 'polynational', 'btcgo'] as const;
+export const ALWAYS_KEPT_APP_IDS = ['monipay', 'polynational', 'btcgo', 'gobet'] as const;
 export const ALWAYS_KEPT_APP_ID_SET = new Set<string>(ALWAYS_KEPT_APP_IDS);
 
 export function isAlwaysKeptAppGroup(groupId: string): boolean {
@@ -154,6 +154,7 @@ export const PROTECTED_ON_CLOUD_SWITCH_GROUP_IDS = new Set<string>([
   'polanco',
   'shopit',
   'btcgo',
+  'gobet',
   'polynational',
   'garage',
   'monipay',

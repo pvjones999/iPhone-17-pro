@@ -16,6 +16,11 @@ import {
 import { setHeavyItem } from '../lib/db';
 import { getSimulatedTime } from '../lib/time';
 import {
+  GOBET_ACCOUNT_NAME,
+  GOBET_BANK_NAME,
+  isGobetDepositAccountNumber,
+} from '../lib/gobet';
+import {
   MAX_LOAN_AMOUNT_NGN,
   LOAN_DURATION_OPTIONS,
   getLoanDurationMeta,
@@ -668,6 +673,19 @@ export const MoniPayApp: React.FC<MoniPayAppProps> = ({
             setCustomTransferBank(resolvedToolsBank);
             setIsResolvingAccount(false);
           }, 400);
+          return () => clearTimeout(timer);
+        }
+        if (isGobetDepositAccountNumber(cleaned)) {
+          setIsResolvingAccount(true);
+          const timer = setTimeout(() => {
+            setResolvedName(GOBET_ACCOUNT_NAME);
+            setCustomRecipientName(GOBET_ACCOUNT_NAME);
+            setResolvedBankLabel(GOBET_BANK_NAME);
+            setTransferBank('Other');
+            setCustomTransferBank(GOBET_BANK_NAME);
+            setIsRecipientLocked(true);
+            setIsResolvingAccount(false);
+          }, 350);
           return () => clearTimeout(timer);
         }
       } catch {

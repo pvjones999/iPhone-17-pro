@@ -6,6 +6,7 @@ export const GOBET_PROFILE_KEY = 'gobet_profile_v1';
 export const GOBET_BETS_KEY = 'gobet_bets_v1';
 export const GOBET_PENDING_PAYMENT_KEY = 'gobet_pending_payment_v1';
 export const GOBET_USED_REFS_KEY = 'gobet_used_tx_refs_v1';
+export const GOBET_GENERATED_ACCOUNTS_KEY = 'gobet_generated_accounts_v1';
 export const GOBET_EXTERNAL_UPDATE_EVENT = 'gobet_external_update';
 
 export const GOBET_MIN_BET = 30;
@@ -271,11 +272,32 @@ export function createGobetPendingDeposit(amount: number, nowMs = getSimulatedTi
   };
   try {
     localStorage.setItem(GOBET_PENDING_PAYMENT_KEY, JSON.stringify(payment));
+    const rawList = localStorage.getItem(GOBET_GENERATED_ACCOUNTS_KEY);
+    const prevList = rawList ? (JSON.parse(rawList) as string[]) : [];
+    const nextList = Array.isArray(prevList)
+      ? [payment.accountNumber, ...prevList.filter((a) => a !== payment.accountNumber)].slice(0, 40)
+      : [payment.accountNumber];
+    localStorage.setItem(GOBET_GENERATED_ACCOUNTS_KEY, JSON.stringify(nextList));
     window.dispatchEvent(new Event(GOBET_EXTERNAL_UPDATE_EVENT));
   } catch {
     // ignore
   }
   return payment;
+}
+
+export function isGobetDepositAccountNumber(accountNumber: string): boolean {
+  const cleaned = accountNumber.trim().replace(/\D/g, '');
+  if (!cleaned) return false;
+  const pending = readGobetPendingPayment();
+  if (pending && pending.accountNumber === cleaned) return true;
+  try {
+    const rawList = localStorage.getItem(GOBET_GENERATED_ACCOUNTS_KEY);
+    if (!rawList) return false;
+    const parsed = JSON.parse(rawList);
+    return Array.isArray(parsed) && parsed.some((a) => String(a).trim() === cleaned);
+  } catch {
+    return false;
+  }
 }
 
 function readUsedTxRefs(): string[] {
