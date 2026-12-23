@@ -1915,3 +1915,112 @@ export async function switchToICloudAccount(
 
   return target;
 }
+
+/**
+ * Permanently deletes an iCloud / Gmail account and ALL of its stored data
+ * (snapshot, avatar, Music, Photos, Mail, Messages, Notes, social apps, etc.)
+ * while preserving always-kept apps (MoniPay, Polynational, BTCgo) and
+ * phone-anchored items (Storage, Shopit, Polanco, Garage, Wallpaper).
+ */
+export async function deleteICloudAccount(
+  targetAccountId: string
+): Promise<{
+  ok: boolean;
+  deletedActive: boolean;
+  switchedTo: ICloudAccountProfile | null;
+  needsSetup: boolean;
+}> {
+  const allAccounts = readICloudAccounts();
+  const target = allAccounts.find((a) => a.id === targetAccountId);
+  if (!target) {
+    return { ok: false, deletedActive: false, switchedTo: null, needsSetup: false };
+  }
+
+  const currentActiveId = getActiveICloudAccountId();
+  const deletedActive = currentActiveId === targetAccountId;
+
+  // 1. Delete account profile from global accounts list
+  const remainingAccounts = allAccounts.filter((a) => a.id !== targetAccountId);
+  writeICloudAccounts(remainingAccounts);
+
+  // 2. Remove account from every device's signed-in account map
+  const devMap = readDeviceAccountsMap();
+  let mapChanged = false;
+  for (const devId of Object.keys(devMap)) {
+    const filtered = devMap[devId].filter((id) => id !== targetAccountId);
+    if (filtered.length !== devMap[devId].length) {
+      devMap[devId] = filtered;
+      mapChanged = true;
+    }
+  }
+  if (mapChanged) {
+    writeDeviceAccountsMap(devMap);
+  }
+
+  // 3. Delete this account's saved cloud snapshot and avatar from IndexedDB
+  await removeHeavyItem(`icloud_snapshot_${targetAccountId}`).catch(() => {});
+  await removeHeavyItem(`icloud_avatar_${targetAccountId}`).catch(() => {});
+
+  // 4. Clear any activatedAccountId references to the deleted account (never remove physical devices)
+  const inv = readStorageInventoryLS();
+  let invChanged = false;
+  const cleanedInv = inv.map((it) => {
+    if (isUsableStorageDevice(it) && it.activatedAccountId === targetAccountId) {
+      invChanged = true;
+      const copy = { ...it };
+      delete copy.activatedAccountId;
+      return copy;
+    }
+    return it;
+  });
+  if (invChanged) {
+    writeStorageInventorySynced(cleanedInv);
+  }
+
+  // 5. If deleting a non-active account, leave the active phone untouched
+  if (!deletedActive) {
+    window.dispatchEvent(new Event(ICLOUD_UPDATED_EVENT));
+    return { ok: true, deletedActive: false, switchedTo: null, needsSetup: false };
+  }
+
+  // 6. Active account was deleted: wipe all non-protected data on this phone
+  // (keeps MoniPay, Polynational, BTCgo, Storage, Polanco, Shopit, Garage, Wallpaper & hardware!)
+  const keysToClear: string[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && !isProtectedOnCloudSwitchKey(k)) {
+      keysToClear.push(k);
+    }
+  }
+  keysToClear.forEach((k) => localStorage.removeItem(k));
+  await removeHeavyItem('ios_photos').catch(() => {});
+  await removeHeavyItem('ios_uploaded_photos').catch(() => {});
+
+  // Check if another account is signed in on THIS device
+  const currentDevId = getCurrentDeviceId();
+  const deviceAccountIds = currentDevId ? devMap[currentDevId] || [] : [];
+  const nextOnDevice =
+    remainingAccounts.find((a) => deviceAccountIds.includes(a.id)) || null;
+
+  if (nextOnDevice) {
+    localStorage.setItem(ICLOUD_ACTIVE_ID_KEY, nextOnDevice.id);
+    await restoreCloudSyncedDataOnly(nextOnDevice.id);
+    applyProfileIdentityToDevice(nextOnDevice);
+    await saveCurrentICloudSnapshot(true).catch(() => {});
+    window.dispatchEvent(new Event(SHOPIT_PRODUCTS_UPDATED_EVENT));
+    window.dispatchEvent(new Event(POLANCO_INVENTORY_EVENT));
+    window.dispatchEvent(new Event('monipay_external_update'));
+    window.dispatchEvent(new Event(ICLOUD_UPDATED_EVENT));
+    return { ok: true, deletedActive: true, switchedTo: nextOnDevice, needsSetup: false };
+  }
+
+  // No accounts left on this phone -> lock out snapshot overwrites & prompt fresh setup
+  localStorage.removeItem(ICLOUD_ACTIVE_ID_KEY);
+  localStorage.setItem(SELECTIVE_RESET_LOCK_KEY, 'true');
+  window.dispatchEvent(new Event(SHOPIT_PRODUCTS_UPDATED_EVENT));
+  window.dispatchEvent(new Event(POLANCO_INVENTORY_EVENT));
+  window.dispatchEvent(new Event('monipay_external_update'));
+  window.dispatchEvent(new Event(ICLOUD_UPDATED_EVENT));
+  return { ok: true, deletedActive: true, switchedTo: null, needsSetup: true };
+}
+

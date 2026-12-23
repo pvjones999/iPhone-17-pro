@@ -4862,6 +4862,15 @@ export const AppScreens: React.FC<AppScreensProps> = ({
               new CustomEvent('ios_trigger_switch_icloud', { detail: { account } })
             );
           }}
+          onDeleteICloudAccount={(account) => {
+            const isCurrent = getActiveICloudAccountId() === account.id;
+            if (isCurrent) {
+              setIsICloudSettingsOpen(false);
+            }
+            window.dispatchEvent(
+              new CustomEvent('ios_trigger_delete_icloud', { detail: { account } })
+            );
+          }}
         />
       );
     }
@@ -7017,10 +7026,10 @@ export const AppScreens: React.FC<AppScreensProps> = ({
             <Info className="w-6 h-6 text-indigo-400 mx-auto" />
             <h4 className="text-[10px] font-bold uppercase tracking-wider text-indigo-300">
               {isSamsungZFold8
-                ? 'Samsung Z Fold 8 Simulator'
+                ? 'Samsung Z Fold 8'
                 : isGenericAndroid
-                  ? `${androidPhoneName} · Android Simulator`
-                  : `${formatDeviceModelLabel(deviceModel)} Simulator`}
+                  ? androidPhoneName
+                  : formatDeviceModelLabel(deviceModel)}
             </h4>
             <p className="text-[8px] text-zinc-400 leading-normal">
               Built with high-contrast Tailwind styling and strict interactive state controllers for professional web presentations.

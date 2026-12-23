@@ -16,6 +16,7 @@ import {
   ActivateNewDeviceHardwareConfig,
   ICLOUD_UPDATED_EVENT,
   ICloudAccountProfile,
+  deleteICloudAccount,
   ensureBaseDeviceSeededInStorage,
   ensureInitialICloudAccount,
   executeSelectiveDeviceReset,
@@ -788,10 +789,45 @@ export default function App() {
       addLog(`Hardware Switch: Switched active device to ${label}.`);
     };
 
+    const onTriggerDeleteICloud = async (e: Event) => {
+      const detail = (e as CustomEvent<{ account?: ICloudAccountProfile }>).detail;
+      const target = detail?.account;
+      if (!target) return;
+      const result = await deleteICloudAccount(target.id);
+      if (!result.ok) return;
+
+      const label = target.icloudEmail || target.mailEmail || target.icloudName;
+      if (result.deletedActive) {
+        setOpenApps([]);
+        setActiveApp(null);
+        setIsSwitcherOpen(false);
+        reloadOsStateFromStorage();
+        if (result.needsSetup) {
+          setSetupOverlayMode({ type: 'setup_wizard', source: 'reset' });
+          triggerNotification(
+            'Account Deleted',
+            `${label} and its data were deleted. Kept apps remain safe.`
+          );
+        } else if (result.switchedTo) {
+          triggerNotification(
+            'Account Deleted',
+            `Deleted ${label}. Switched to ${result.switchedTo.icloudName}.`
+          );
+        }
+      } else {
+        triggerNotification(
+          'Account Deleted',
+          `${label} and its saved data were permanently deleted.`
+        );
+      }
+      addLog(`Account: Permanently deleted ${label} (kept apps preserved).`);
+    };
+
     window.addEventListener(ICLOUD_UPDATED_EVENT, onICloudProfileChanged);
     window.addEventListener('ios_trigger_device_reset', onTriggerDeviceReset);
     window.addEventListener('ios_trigger_add_icloud', onTriggerAddICloud);
     window.addEventListener('ios_trigger_switch_icloud', onTriggerSwitchICloud);
+    window.addEventListener('ios_trigger_delete_icloud', onTriggerDeleteICloud);
     window.addEventListener('ios_trigger_activate_iphone', onTriggerActivateIPhone);
     window.addEventListener('ios_trigger_switch_device', onTriggerSwitchDevice);
     return () => {
@@ -799,6 +835,7 @@ export default function App() {
       window.removeEventListener('ios_trigger_device_reset', onTriggerDeviceReset);
       window.removeEventListener('ios_trigger_add_icloud', onTriggerAddICloud);
       window.removeEventListener('ios_trigger_switch_icloud', onTriggerSwitchICloud);
+      window.removeEventListener('ios_trigger_delete_icloud', onTriggerDeleteICloud);
       window.removeEventListener('ios_trigger_activate_iphone', onTriggerActivateIPhone);
       window.removeEventListener('ios_trigger_switch_device', onTriggerSwitchDevice);
     };

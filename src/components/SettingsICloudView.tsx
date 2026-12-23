@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
+  AlertTriangle,
   Camera,
   Check,
   ChevronLeft,
@@ -7,6 +8,7 @@ import {
   Mail,
   Plus,
   RefreshCw,
+  Trash2,
 } from 'lucide-react';
 import {
   ICLOUD_UPDATED_EVENT,
@@ -24,12 +26,14 @@ interface SettingsICloudViewProps {
   onBack: () => void;
   onAddICloudAccount: () => void;
   onSwitchICloudAccount: (account: ICloudAccountProfile) => void;
+  onDeleteICloudAccount?: (account: ICloudAccountProfile) => void;
 }
 
 export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
   onBack,
   onAddICloudAccount,
   onSwitchICloudAccount,
+  onDeleteICloudAccount,
 }) => {
   const [accounts, setAccounts] = useState<ICloudAccountProfile[]>(() => getAccountsForCurrentDevice());
   const [active, setActive] = useState<ICloudAccountProfile>(() => getActiveICloudAccount());
@@ -41,6 +45,7 @@ export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
   const [mailEmail, setMailEmail] = useState(active.mailEmail);
   const [mailName, setMailName] = useState(active.mailName);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState<ICloudAccountProfile | null>(null);
   const [isAndroid, setIsAndroid] = useState<boolean>(() => {
     const m = readDeviceModel();
     return m === 'android' || m === 'samsungZFold8';
@@ -111,7 +116,7 @@ export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
   const activeAvatar = avatars[active.id];
 
   return (
-    <div className="flex flex-col h-full bg-zinc-100 text-zinc-900 font-sans">
+    <div className="flex flex-col h-full bg-zinc-100 text-zinc-900 font-sans relative">
       {/* Header */}
       <div className="px-3 pb-3.5 pt-12 bg-white/95 backdrop-blur-md border-b border-zinc-200 shrink-0 flex items-center justify-between select-none">
         <button
@@ -279,19 +284,30 @@ export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
                     </div>
                   </div>
 
-                  {isCurrent ? (
-                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold shrink-0">
-                      Active
-                    </span>
-                  ) : (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isCurrent ? (
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold shrink-0">
+                        Active
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onSwitchICloudAccount(acc)}
+                        className="px-3 py-1.5 rounded-full bg-[#007AFF] text-white text-[10.5px] font-bold shrink-0 flex items-center gap-1 active:scale-95 transition cursor-pointer"
+                      >
+                        <RefreshCw className="w-3 h-3" /> Switch
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => onSwitchICloudAccount(acc)}
-                      className="px-3 py-1.5 rounded-full bg-[#007AFF] text-white text-[10.5px] font-bold shrink-0 flex items-center gap-1 active:scale-95 transition cursor-pointer"
+                      onClick={() => setConfirmDeleteAccount(acc)}
+                      title={`Delete ${isAndroid ? 'Google' : 'iCloud'} account`}
+                      aria-label={`Delete ${acc.icloudEmail}`}
+                      className="w-7 h-7 rounded-full bg-rose-50 hover:bg-rose-100 border border-rose-200/80 text-rose-600 flex items-center justify-center shrink-0 active:scale-95 transition cursor-pointer"
                     >
-                      <RefreshCw className="w-3 h-3" /> Switch
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
-                  )}
+                  </div>
                 </div>
               );
             })}
@@ -307,6 +323,57 @@ export const SettingsICloudView: React.FC<SettingsICloudViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Delete Account Confirmation Modal */}
+      {confirmDeleteAccount && (
+        <div className="absolute inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-end justify-center p-3">
+          <div className="w-full bg-white rounded-3xl p-4 space-y-3 shadow-2xl">
+            <div className="flex items-start gap-2.5">
+              <div className="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h4 className="text-[14px] font-bold text-zinc-900">
+                  Delete {isAndroid ? 'Google Account' : 'iCloud Account'}?
+                </h4>
+                <p className="text-[11px] font-semibold text-zinc-700 truncate mt-0.5">
+                  {confirmDeleteAccount.icloudName} · {confirmDeleteAccount.icloudEmail}
+                </p>
+                <p className="text-[11px] text-zinc-500 mt-1 leading-snug">
+                  All information linked to this account (Music, Photos, Mail, Messages, Notes, social apps, and backup) will be permanently deleted. Your always-kept apps (Polynational, MoniPay, BTCgo) and device-kept items stay safe.
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = confirmDeleteAccount;
+                  setConfirmDeleteAccount(null);
+                  if (onDeleteICloudAccount) {
+                    onDeleteICloudAccount(target);
+                  } else {
+                    window.dispatchEvent(
+                      new CustomEvent('ios_trigger_delete_icloud', { detail: { account: target } })
+                    );
+                  }
+                }}
+                className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[12px] font-bold active:scale-[0.99] transition cursor-pointer"
+              >
+                Delete Account &amp; Data
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteAccount(null)}
+                className="w-full py-2.5 rounded-xl bg-zinc-100 text-zinc-700 text-[12px] font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

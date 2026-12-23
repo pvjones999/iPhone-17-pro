@@ -1703,7 +1703,7 @@ export const IPhoneSettingsView: React.FC<IPhoneSettingsViewProps> = ({
           <div className={`rounded-[26px] p-4 text-center space-y-1 ${isDark ? 'bg-[#1C1C1E] border border-white/10' : 'bg-zinc-900 text-white'}`}>
             <Info className="w-5 h-5 text-[#0A84FF] mx-auto" />
             <h4 className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
-              {deviceDisplayName} Simulator
+              {deviceDisplayName}
             </h4>
             <p className="text-[9px] text-zinc-400 leading-normal">
               Apple-inspired Settings with live Dark &amp; Light mode, AirDrop controls, and full system integration.
