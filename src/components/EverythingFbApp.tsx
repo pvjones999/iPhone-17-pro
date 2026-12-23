@@ -2012,11 +2012,11 @@ export const EverythingFbApp: React.FC<EverythingFbAppProps> = ({
       {/* ===================================================================== */}
       {pendingPayment && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3.5 bg-black/80 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-3.5 bg-black/80 backdrop-blur-sm"
           id="everythingfb_payment_modal"
         >
           <div
-            className="w-full max-w-[355px] max-h-[90vh] overflow-y-auto rounded-3xl p-4 border shadow-2xl space-y-3.5"
+            className="w-full max-w-[355px] max-h-[92%] overflow-y-auto rounded-3xl p-3.5 sm:p-4 border shadow-2xl space-y-3"
             style={{ backgroundColor: theme.cardBg, borderColor: theme.border, color: theme.textPrimary }}
           >
             <div className="flex items-start justify-between gap-2">
@@ -2173,11 +2173,11 @@ export const EverythingFbApp: React.FC<EverythingFbAppProps> = ({
       {/* ===================================================================== */}
       {deliveredOrder && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3.5 bg-black/80 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-3.5 bg-black/80 backdrop-blur-sm"
           id="everythingfb_order_delivered_modal"
         >
           <div
-            className="w-full max-w-[355px] rounded-3xl p-4 border shadow-2xl space-y-3.5"
+            className="w-full max-w-[355px] max-h-[92%] overflow-y-auto rounded-3xl p-3.5 sm:p-4 border shadow-2xl space-y-3"
             style={{ backgroundColor: theme.cardBg, borderColor: theme.border, color: theme.textPrimary }}
           >
             <div className="text-center space-y-1">

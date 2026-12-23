@@ -1068,7 +1068,7 @@ export default function App() {
                           )}
                         </div>
 
-                        <div className="flex-1 min-h-0 relative overflow-hidden">
+                        <div className="flex-1 min-h-0 relative overflow-hidden [transform:translate3d(0,0,0)]">
                           {sideAppId ? (
                             <AppScreens
                               appId={sideAppId}

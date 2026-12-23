@@ -246,6 +246,11 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
   const trackpadMovedDistRef = useRef<number>(0);
   const lastTrackpadTapTimeRef = useRef<number>(0);
   const trackpadScrollModeRef = useRef<boolean>(false);
+  const sliderDragRef = useRef<{
+    input: HTMLInputElement;
+    rect: DOMRect;
+    cursorXPercent: number;
+  } | null>(null);
   const lastClickRef = useRef<{ time: number; targetId: string | null }>({ time: 0, targetId: null });
   const launchTimerRef = useRef<number | null>(null);
 
@@ -441,6 +446,31 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
     [cursorPos]
   );
 
+  const updateRangeInputFromClientX = useCallback((input: HTMLInputElement, clientX: number) => {
+    const rect = input.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const min = input.min !== '' ? Number(input.min) : 0;
+    const max = input.max !== '' ? Number(input.max) : 100;
+    const stepAttr = input.step;
+    const raw = min + ratio * (max - min);
+    let nextVal = raw;
+    if (stepAttr !== 'any') {
+      const step = stepAttr !== '' && Number(stepAttr) > 0 ? Number(stepAttr) : 1;
+      const decimals = (stepAttr.split('.')[1] || '').length;
+      nextVal = Math.min(max, Math.max(min, min + Math.round((raw - min) / step) * step));
+      nextVal = decimals > 0 ? Number(nextVal.toFixed(decimals)) : nextVal;
+    }
+    const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+    if (nativeSetter) {
+      nativeSetter.call(input, String(nextVal));
+    } else {
+      input.value = String(nextVal);
+    }
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }, []);
+
   const fireVirtualClickAtCursor = useCallback(
     (isRightClick = false, forceOpenDesktopApp = false) => {
       const screenEl = screenRef.current;
@@ -465,6 +495,12 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
         return;
       }
 
+      if (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'range') {
+        el.focus?.();
+        updateRangeInputFromClientX(el as HTMLInputElement, clientX);
+        return;
+      }
+
       const iconBtn = el.closest('[data-desktop-app-id]') as HTMLElement | null;
       if (iconBtn) {
         const appId = iconBtn.getAttribute('data-desktop-app-id');
@@ -482,13 +518,13 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
       el.focus?.();
       el.click();
     },
-    [cursorPos, handleDesktopIconPress, launchProgram, showToast]
+    [cursorPos, handleDesktopIconPress, launchProgram, showToast, updateRangeInputFromClientX]
   );
 
   // Trackpad pointer handlers:
   // - Single drag moves cursor smoothly
-  // - Double tap opens the app / clicks element under cursor
-  // - Double tap & hold + drag scrolls the view under the cursor
+  // - Double tap opens the app / clicks element under cursor (or sets slider position)
+  // - Double tap & hold + drag scrubs a range slider or scrolls the view under the cursor
   const handleTrackpadPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     const now = Date.now();
@@ -498,10 +534,33 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
     trackpadMovedDistRef.current = 0;
 
     if (isSecondTap) {
+      const screenEl = screenRef.current;
+      if (screenEl) {
+        const sRect = screenEl.getBoundingClientRect();
+        const clientX = sRect.left + (cursorPos.x / 100) * sRect.width;
+        const clientY = sRect.top + (cursorPos.y / 100) * sRect.height;
+        const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+        if (el && screenEl.contains(el) && el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'range') {
+          const rangeEl = el as HTMLInputElement;
+          sliderDragRef.current = {
+            input: rangeEl,
+            rect: rangeEl.getBoundingClientRect(),
+            cursorXPercent: cursorPos.x,
+          };
+          trackpadScrollModeRef.current = false;
+          setIsTrackpadScrolling(false);
+          setIsTrackpadMoving(true);
+          rangeEl.focus?.();
+          updateRangeInputFromClientX(rangeEl, clientX);
+          return;
+        }
+      }
+      sliderDragRef.current = null;
       trackpadScrollModeRef.current = true;
       setIsTrackpadScrolling(true);
       setIsTrackpadMoving(false);
     } else {
+      sliderDragRef.current = null;
       trackpadScrollModeRef.current = false;
       setIsTrackpadScrolling(false);
       setIsTrackpadMoving(true);
@@ -514,6 +573,23 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
     const dy = e.clientY - lastTrackpadPointRef.current.y;
     lastTrackpadPointRef.current = { x: e.clientX, y: e.clientY };
     trackpadMovedDistRef.current += Math.hypot(dx, dy);
+
+    const activeSlider = sliderDragRef.current;
+    if (activeSlider) {
+      const screenEl = screenRef.current;
+      if (screenEl) {
+        const sRect = screenEl.getBoundingClientRect();
+        const scaleX = (100 / sRect.width) * 1.45;
+        const minPct = Math.max(0.5, ((activeSlider.rect.left - sRect.left) / sRect.width) * 100);
+        const maxPct = Math.min(98.5, ((activeSlider.rect.right - sRect.left) / sRect.width) * 100);
+        const nextPct = Math.max(minPct, Math.min(maxPct, activeSlider.cursorXPercent + dx * scaleX));
+        activeSlider.cursorXPercent = nextPct;
+        const nextClientX = sRect.left + (nextPct / 100) * sRect.width;
+        setCursorPos((prev) => ({ ...prev, x: nextPct }));
+        updateRangeInputFromClientX(activeSlider.input, nextClientX);
+      }
+      return;
+    }
 
     if (trackpadScrollModeRef.current) {
       scrollElementUnderCursor(dx, dy);
@@ -533,14 +609,21 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
+    const wasSliderDrag = !!sliderDragRef.current;
     const wasScrollMode = trackpadScrollModeRef.current;
     const moved = trackpadMovedDistRef.current;
 
+    sliderDragRef.current = null;
     trackpadScrollModeRef.current = false;
     setIsTrackpadScrolling(false);
     setIsTrackpadMoving(false);
     lastTrackpadPointRef.current = null;
     trackpadDownPointRef.current = null;
+
+    if (wasSliderDrag) {
+      lastTrackpadTapTimeRef.current = 0;
+      return;
+    }
 
     if (moved < 9) {
       if (wasScrollMode) {
@@ -1534,80 +1617,87 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
                     </div>
                   )}
 
-                  {/* Active Program Window */}
-                  {activeWindowId && (
-                    <div
-                      className={`absolute z-20 flex flex-col bg-zinc-950 border border-white/20 shadow-2xl overflow-hidden ${
-                        isMaximized
-                          ? 'inset-0 rounded-none'
-                          : 'inset-x-6 top-4 bottom-4 rounded-xl'
-                      }`}
-                    >
-                      {/* Window Titlebar */}
-                      <div className="h-7 px-3 bg-zinc-900 border-b border-white/10 flex items-center justify-between shrink-0">
-                        <div className="flex items-center gap-2 min-w-0">
-                          {isMac && (
-                            <div className="flex items-center gap-1.5 mr-1">
-                              <button
-                                type="button"
-                                onClick={() => closeWindow(activeWindowId)}
-                                className="w-2.5 h-2.5 rounded-full bg-rose-500 hover:bg-rose-400 cursor-pointer"
-                                title="Close"
-                              />
+                  {/* Open Program Windows (kept mounted when minimized so payment modals stay active) */}
+                  {openWindowIds.map((winId) => {
+                    const isActiveWin = winId === activeWindowId;
+                    return (
+                      <div
+                        key={winId}
+                        className={`absolute z-20 flex flex-col bg-zinc-950 border border-white/20 shadow-2xl overflow-hidden ${
+                          isMaximized
+                            ? 'inset-0 rounded-none'
+                            : 'inset-x-6 top-4 bottom-4 rounded-xl'
+                        } ${isActiveWin ? '' : 'hidden pointer-events-none'}`}
+                      >
+                        {/* Window Titlebar */}
+                        <div className="h-7 px-3 bg-zinc-900 border-b border-white/10 flex items-center justify-between shrink-0">
+                          <div className="flex items-center gap-2 min-w-0">
+                            {isMac && (
+                              <div className="flex items-center gap-1.5 mr-1">
+                                <button
+                                  type="button"
+                                  onClick={() => closeWindow(winId)}
+                                  className="w-2.5 h-2.5 rounded-full bg-rose-500 hover:bg-rose-400 cursor-pointer"
+                                  title="Close"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveWindowId(null)}
+                                  className="w-2.5 h-2.5 rounded-full bg-amber-400 hover:bg-amber-300 cursor-pointer"
+                                  title="Minimize"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setIsMaximized((m) => !m)}
+                                  className="w-2.5 h-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 cursor-pointer"
+                                  title="Maximize"
+                                />
+                              </div>
+                            )}
+                            <span className="text-[10.5px] font-bold text-white truncate">
+                              {ALL_DESKTOP_APPS.find((a) => a.id === winId)?.name || winId}
+                            </span>
+                          </div>
+
+                          {!isMac && (
+                            <div className="flex items-center gap-1">
                               <button
                                 type="button"
                                 onClick={() => setActiveWindowId(null)}
-                                className="w-2.5 h-2.5 rounded-full bg-amber-400 hover:bg-amber-300 cursor-pointer"
+                                className="p-1 rounded hover:bg-white/10 text-zinc-300 cursor-pointer"
                                 title="Minimize"
-                              />
+                              >
+                                <Minus className="w-3 h-3" />
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => setIsMaximized((m) => !m)}
-                                className="w-2.5 h-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 cursor-pointer"
+                                className="p-1 rounded hover:bg-white/10 text-zinc-300 cursor-pointer"
                                 title="Maximize"
-                              />
+                              >
+                                <Square className="w-2.5 h-2.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => closeWindow(winId)}
+                                className="p-1 rounded hover:bg-rose-600 text-zinc-300 hover:text-white cursor-pointer"
+                                title="Close"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
                             </div>
                           )}
-                          <span className="text-[10.5px] font-bold text-white truncate">
-                            {ALL_DESKTOP_APPS.find((a) => a.id === activeWindowId)?.name || activeWindowId}
-                          </span>
                         </div>
 
-                        {!isMac && (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => setActiveWindowId(null)}
-                              className="p-1 rounded hover:bg-white/10 text-zinc-300 cursor-pointer"
-                              title="Minimize"
-                            >
-                              <Minus className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setIsMaximized((m) => !m)}
-                              className="p-1 rounded hover:bg-white/10 text-zinc-300 cursor-pointer"
-                              title="Maximize"
-                            >
-                              <Square className="w-2.5 h-2.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => closeWindow(activeWindowId)}
-                              className="p-1 rounded hover:bg-rose-600 text-zinc-300 hover:text-white cursor-pointer"
-                              title="Close"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
+                        {/* Inner transform wrapper traps fixed inset-0 payment modals cleanly inside the window above the dock */}
+                        <div className="flex-1 min-h-0 overflow-hidden pb-14 bg-zinc-950 flex flex-col">
+                          <div className="flex-1 min-h-0 w-full relative overflow-hidden [transform:translate3d(0,0,0)]">
+                            {renderWindowBody(winId)}
                           </div>
-                        )}
+                        </div>
                       </div>
-
-                      <div className="flex-1 min-h-0 overflow-hidden pb-14 bg-zinc-950">
-                        {renderWindowBody(activeWindowId)}
-                      </div>
-                    </div>
-                  )}
+                    );
+                  })}
 
                   {/* Windows Start Menu */}
                   {!isMac && startMenuOpen && (
