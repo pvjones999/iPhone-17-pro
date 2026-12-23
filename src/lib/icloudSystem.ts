@@ -141,6 +141,7 @@ export function withAlwaysKeptAppIds(ids: string[]): string[] {
 
 export function isAlwaysKeptFinanceKey(k: string): boolean {
   if (k === 'polynationalBalance') return true;
+  if (k === 'storage_inventory' || k.startsWith('storage_')) return true;
   return RESETTABLE_APP_GROUPS.some(
     (g) => ALWAYS_KEPT_APP_ID_SET.has(g.id) && keyMatchesAppGroup(k, g)
   );
@@ -245,6 +246,14 @@ export const RESETTABLE_APP_GROUPS: ResettableAppGroup[] = [
     category: 'Finance',
     description: 'Crypto wallets, portfolio & trade history',
     prefixes: ['btcgo_'],
+    exactKeys: [],
+  },
+  {
+    id: 'gobet',
+    name: 'Gobet',
+    category: 'Gaming',
+    description: 'Aviator balance, deposits, withdrawals & bet history',
+    prefixes: ['gobet_'],
     exactKeys: [],
   },
   {
@@ -1939,9 +1948,13 @@ export async function deleteICloudAccount(
   const currentActiveId = getActiveICloudAccountId();
   const deletedActive = currentActiveId === targetAccountId;
 
-  // 1. Delete account profile from global accounts list
+  // 1. Delete account profile from global accounts list (dispatch event once cleanup finishes)
   const remainingAccounts = allAccounts.filter((a) => a.id !== targetAccountId);
-  writeICloudAccounts(remainingAccounts);
+  try {
+    localStorage.setItem(ICLOUD_ACCOUNTS_KEY, JSON.stringify(remainingAccounts));
+  } catch {
+    // ignore
+  }
 
   // 2. Remove account from every device's signed-in account map
   const devMap = readDeviceAccountsMap();

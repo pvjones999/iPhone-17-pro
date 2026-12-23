@@ -561,7 +561,7 @@ export function buildStorageItemsFromCart(
           ...compactIt,
           id: `inv_${timestampMs}_${u}_${Math.random().toString(36).substring(2, 7)}`,
           productId: it.productId || it.id,
-          ...(sourceOrderId ? { sourceOrderId } : {}),
+          ...(sourceOrderId ? { sourceOrderId, sourceOrderUnitIndex: u } : {}),
           image: primaryImg,
           purchaseDate: acquiredStr,
           acquiredTime: acquiredStr,
@@ -704,20 +704,49 @@ export function syncDeliveredShopitOrdersToStorage(
     }
 
     ordersChanged = true;
-    const alreadyPresent = safeInv.some(
+    const nonSystemItems = Array.isArray(ord.items)
+      ? ord.items.filter(
+          (ordIt: any) =>
+            !(
+              ordIt?.category === 'Electronics' &&
+              ordIt?.electronicsSubType === 'system' &&
+              Boolean(ordIt?.systemSpec)
+            )
+        )
+      : [];
+    const systemItems = Array.isArray(ord.items)
+      ? ord.items.filter(
+          (ordIt: any) =>
+            ordIt?.category === 'Electronics' &&
+            ordIt?.electronicsSubType === 'system' &&
+            Boolean(ordIt?.systemSpec)
+        )
+      : [];
+
+    const hasSystemForOrder = safeInv.some(
       (invItem) =>
-        invItem.sourceOrderId === ord.id ||
-        (!invItem.sourceOrderId &&
-          ord.items.some(
+        invItem?.sourceOrderId === ord.id &&
+        invItem?.electronicsSubType === 'system'
+    );
+    const hasNonSystemForOrder = safeInv.some(
+      (invItem) =>
+        (invItem?.sourceOrderId === ord.id && invItem?.electronicsSubType !== 'system') ||
+        (!invItem?.sourceOrderId &&
+          nonSystemItems.some(
             (ordIt: any) =>
               (ordIt?.productId || ordIt?.id) &&
-              (invItem.productId === (ordIt.productId || ordIt.id) || invItem.id === ordIt.id)
+              (invItem?.productId === (ordIt.productId || ordIt.id) || invItem?.id === ordIt.id)
           ))
     );
 
-    if (!alreadyPresent && Array.isArray(ord.items) && ord.items.length > 0) {
+    const itemsToRecover = [
+      ...(!hasSystemForOrder ? systemItems : []),
+      ...(!hasNonSystemForOrder ? nonSystemItems : []),
+    ];
+
+    if (itemsToRecover.length > 0) {
       const batch = buildStorageItemsFromCart(
-        ord.items,
+        itemsToRecover,
         ord.currency,
         ord.deliveredAt || Date.now(),
         ord.id
@@ -771,7 +800,9 @@ export function registerPurchasedSystemsImmediately(
     currentInv = [];
   }
 
-  const alreadyStored = currentInv.some((x) => x?.sourceOrderId === sourceOrderId);
+  const alreadyStored = currentInv.some(
+    (x) => x?.sourceOrderId === sourceOrderId && x?.electronicsSubType === 'system'
+  );
   if (alreadyStored) return;
 
   const built = buildStorageItemsFromCart(systemItems, currency, timestampMs, sourceOrderId);
@@ -910,8 +941,23 @@ export function processShopitDeliveriesTick(nowSim = getSimulatedTime()): void {
 
     const newlyStoredItems: any[] = [];
     for (const ord of deliveredOrders) {
-      const batch = buildStorageItemsFromCart(ord.items, ord.currency, ord.deliveredAt, ord.id);
-      newlyStoredItems.push(...batch);
+      const hasSystemForOrder = currentInv.some(
+        (x) => x?.sourceOrderId === ord.id && x?.electronicsSubType === 'system'
+      );
+      const pendingItems = hasSystemForOrder
+        ? ord.items.filter(
+            (it: any) =>
+              !(
+                it?.category === 'Electronics' &&
+                it?.electronicsSubType === 'system' &&
+                Boolean(it?.systemSpec)
+              )
+          )
+        : ord.items;
+      if (pendingItems.length > 0) {
+        const batch = buildStorageItemsFromCart(pendingItems, ord.currency, ord.deliveredAt, ord.id);
+        newlyStoredItems.push(...batch);
+      }
 
       const itemLines = formatShopitOrderLineSummary(ord.items);
       pushSystemNotification({

@@ -50,6 +50,9 @@ export const APP_ICON_PATHS: Record<string, string> = {
   btcgo: svgDataUrl(
     '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#09090b"/><circle cx="32" cy="32" r="22" fill="#f59e0b"/><text x="32" y="42" text-anchor="middle" font-family="sans-serif" font-weight="900" font-size="28" fill="#09090b">₿</text></svg>'
   ),
+  gobet: svgDataUrl(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#120408"/><path d="M10 36 L34 26 L46 23 L48 27 L38 32 L52 34 L52 39 L22 39 L12 44 L10 40 Z" fill="#e50539"/><path d="M22 18 L38 18 L35 25 L22 25 Z" fill="#ff335c"/></svg>'
+  ),
   polynational: svgDataUrl(
     '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#0A1128"/><circle cx="32" cy="32" r="18" fill="none" stroke="#f59e0b" stroke-width="3"/><ellipse cx="32" cy="32" rx="9" ry="18" fill="none" stroke="#f59e0b" stroke-width="2.5"/><line x1="14" y1="32" x2="50" y2="32" stroke="#f59e0b" stroke-width="2.5"/></svg>'
   ),
@@ -124,6 +127,9 @@ export const resolveAppNotificationMeta = (
   }
   if (t.includes('btcgo')) {
     return { appName: 'BTCgo', iconPath: APP_ICON_PATHS.btcgo };
+  }
+  if (t.includes('gobet') || t.includes('aviator')) {
+    return { appName: 'Gobet', iconPath: APP_ICON_PATHS.gobet };
   }
   if (t.includes('polynational') || t.includes('swiss wire') || t.includes('world elite')) {
     return { appName: 'Polynational', iconPath: APP_ICON_PATHS.polynational };

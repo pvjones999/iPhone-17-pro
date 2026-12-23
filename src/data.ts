@@ -33,6 +33,7 @@ export const INITIAL_APPS: AppConfig[] = [
   { id: 'storage', name: 'Storage', iconType: 'storage', color: 'bg-amber-600' },
   { id: 'lifestyle', name: 'Lifestyle', iconType: 'lifestyle', color: 'bg-gradient-to-tr from-amber-500 via-rose-500 to-indigo-600' },
   { id: 'btcgo', name: 'BTCgo', iconType: 'btcgo', color: 'bg-amber-500' },
+  { id: 'gobet', name: 'Gobet', iconType: 'gobet', color: 'bg-rose-600' },
   { id: 'whatsapp', name: 'WhatsApp', iconType: 'whatsapp', color: 'bg-emerald-500' },
   { id: 'polanco', name: 'Polanco Motors', iconType: 'polanco', color: 'bg-zinc-900' },
   { id: 'garage', name: 'The Garage', iconType: 'garage', color: 'bg-sky-700' },

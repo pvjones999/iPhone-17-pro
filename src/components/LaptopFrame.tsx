@@ -51,12 +51,14 @@ import {
   Download,
   Loader2,
   KeyRound,
+  Plane,
 } from 'lucide-react';
 import {
   ComputerSystemSpec,
   ALL_DESKTOP_APPS,
   COMPUTER_WALLPAPERS,
   canSystemCapture,
+  getComputerWallpaperStyle,
   getProcessorLaunchMs,
   getProcessorSpeedLabel,
   getSystemBezelClass,
@@ -65,6 +67,7 @@ import {
   readSystemFingerprintEnabled,
   readSystemPassword,
   readSystemSavedWindows,
+  readSystemWallpaper,
   saveSystemWindowsState,
   setActiveSystemSpec,
   setSystemFaceIdEnabled,
@@ -134,6 +137,8 @@ function getDesktopAppIcon(appId: string, className = 'w-5 h-5 text-white') {
       return <Landmark className={className} />;
     case 'btcgo':
       return <Bitcoin className={className} />;
+    case 'gobet':
+      return <Plane className={className} />;
     case 'netflix':
       return <Tv className={className} />;
     case 'x':
@@ -194,6 +199,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
     () => readSystemFingerprintEnabled(system.id) || fingerprintEnabled
   );
   const [savedPassword, setSavedPassword] = useState<string>(() => readSystemPassword(system.id));
+  const [activeWallpaper, setActiveWallpaper] = useState<string>(() => readSystemWallpaper(system.id));
   const [passwordDraft, setPasswordDraft] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
 
@@ -252,6 +258,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
     cursorXPercent: number;
   } | null>(null);
   const lastClickRef = useRef<{ time: number; targetId: string | null }>({ time: 0, targetId: null });
+  const lastVirtualClickTimeRef = useRef<number>(0);
   const launchTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -269,7 +276,16 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
     setLocalFaceId(readSystemFaceIdEnabled(system.id));
     setLocalFingerprint(readSystemFingerprintEnabled(system.id));
     setSavedPassword(readSystemPassword(system.id));
+    setActiveWallpaper(readSystemWallpaper(system.id));
   }, [system.id]);
+
+  // Keep active wallpaper synchronized if external prop updates for this system
+  useEffect(() => {
+    const scoped = readSystemWallpaper(system.id);
+    if (scoped && scoped !== activeWallpaper) {
+      setActiveWallpaper(scoped);
+    }
+  }, [systemWallpaper, system.id, activeWallpaper]);
 
   // Persist open & active windows automatically on every change
   useEffect(() => {
@@ -473,6 +489,13 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
 
   const fireVirtualClickAtCursor = useCallback(
     (isRightClick = false, forceOpenDesktopApp = false) => {
+      if (!isRightClick) {
+        const now = Date.now();
+        if (now - lastVirtualClickTimeRef.current < 260) {
+          return;
+        }
+        lastVirtualClickTimeRef.current = now;
+      }
       const screenEl = screenRef.current;
       if (!screenEl) return;
       const rect = screenEl.getBoundingClientRect();
@@ -528,7 +551,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
   const handleTrackpadPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
     const now = Date.now();
-    const isSecondTap = now - lastTrackpadTapTimeRef.current < 340;
+    const isSecondTap = now - lastTrackpadTapTimeRef.current < 480;
     lastTrackpadPointRef.current = { x: e.clientX, y: e.clientY };
     trackpadDownPointRef.current = { x: e.clientX, y: e.clientY };
     trackpadMovedDistRef.current = 0;
@@ -625,7 +648,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
       return;
     }
 
-    if (moved < 9) {
+    if (moved < 15) {
       if (wasScrollMode) {
         // Quick double-tap -> immediately open desktop app or click element under cursor
         lastTrackpadTapTimeRef.current = 0;
@@ -963,20 +986,21 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
             </div>
             <div className="grid grid-cols-3 gap-2.5">
               {COMPUTER_WALLPAPERS.map((wp) => {
-                const selected = systemWallpaper === wp.style;
+                const selected = activeWallpaper === wp.style;
                 return (
                   <button
                     key={wp.id}
                     type="button"
                     onClick={() => {
-                      setSystemWallpaper(wp.style);
+                      setSystemWallpaper(wp.style, system.id);
+                      setActiveWallpaper(wp.style);
                       showToast(`Wallpaper: ${wp.name}`);
                     }}
                     className={`rounded-xl overflow-hidden border-2 text-left transition cursor-pointer ${
                       selected ? 'border-sky-400 scale-[1.02]' : 'border-white/10 hover:border-white/30'
                     }`}
                   >
-                    <div className="h-16 w-full" style={{ background: wp.style }} />
+                    <div className="h-16 w-full" style={getComputerWallpaperStyle(wp.style)} />
                     <div className="px-2 py-1 bg-zinc-900 text-[9.5px] font-bold flex items-center justify-between">
                       <span className="truncate">{wp.name}</span>
                       {selected && <Check className="w-3 h-3 text-sky-400 shrink-0" />}
@@ -1349,7 +1373,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
           {/* Screen Content Wrapper (pointer-events-none when Mouse Only so user MUST use trackpad mouse!) */}
           <div
             className={`w-full h-full relative flex flex-col ${isMouseOnly ? 'pointer-events-none' : ''}`}
-            style={{ background: systemWallpaper }}
+            style={getComputerWallpaperStyle(activeWallpaper)}
           >
             {/* Brightness dimmer overlay */}
             {brightness < 100 && (
@@ -1915,7 +1939,7 @@ export const LaptopFrame: React.FC<LaptopFrameProps> = ({
                   type="button"
                   id="laptop_left_click_btn"
                   onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => fireVirtualClickAtCursor(false)}
+                  onClick={() => fireVirtualClickAtCursor(false, true)}
                   className={`flex-1 h-full hover:bg-white/15 active:bg-sky-500/40 text-[7px] font-bold uppercase tracking-wider cursor-pointer ${
                     isLightBody ? 'text-zinc-800/70' : 'text-white/55'
                   } ${isClassicBezel ? 'border-r border-black/35' : 'border-r border-black/10'}`}

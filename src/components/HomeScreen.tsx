@@ -46,6 +46,7 @@ const ALL_APPS_DATA: Record<string, { name: string; iconType: string; iconColor?
   storage: { name: 'Storage', iconType: 'storage' },
   lifestyle: { name: 'Lifestyle', iconType: 'lifestyle' },
   btcgo: { name: 'BTCgo', iconType: 'btcgo' },
+  gobet: { name: 'Gobet', iconType: 'gobet' },
   whatsapp: { name: 'WhatsApp', iconType: 'whatsapp' },
   polanco: { name: 'Polanco Motors', iconType: 'polanco' },
   garage: { name: 'The Garage', iconType: 'garage' },
@@ -251,6 +252,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = React.memo(({
                 <span className="text-zinc-950 font-black text-base leading-none drop-shadow-xs">₿</span>
               </div>
             </div>
+          </div>
+        );
+      case 'gobet':
+        return (
+          <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-[#18070b] via-[#120408] to-black border border-red-600/45 flex flex-col items-center justify-center shadow-md select-none pointer-events-none relative overflow-hidden">
+            <svg viewBox="0 0 40 24" className="w-9 h-5.5 -rotate-12" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M3 13 L23 8 L31 6 L33 9 L26 12 L36 14 L36 17 L13 17 L6 20 L3 17 Z" fill="#e50539" />
+              <path d="M13 4 L25 4 L23 8 L13 8 Z" fill="#ff335c" />
+              <line x1="37" y1="9" x2="37" y2="21" stroke="#ffffff" strokeWidth="1.6" />
+            </svg>
+            <span className="text-[8px] font-black italic tracking-tight text-red-500 leading-none mt-0.5">
+              Gobet
+            </span>
           </div>
         );
       case 'lifestyle':

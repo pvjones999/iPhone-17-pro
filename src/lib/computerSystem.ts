@@ -1,4 +1,14 @@
+import type React from 'react';
 import { useState, useEffect, useCallback } from 'react';
+import wpLondonBridge from '../assets/images/wp_london_bridge_1798022684698.jpg';
+import wpWaterfall from '../assets/images/wp_waterfall_1798022684427.jpg';
+import wpFountain from '../assets/images/wp_fountain_1798022684600.jpg';
+import wpOutskirts from '../assets/images/wp_outskirts_1798022684104.jpg';
+import wpTraffic from '../assets/images/wp_traffic_1798022702971.jpg';
+import wpMountainLake from '../assets/images/wp_mountain_lake_1798022703043.jpg';
+import wpNeonSkyline from '../assets/images/wp_neon_skyline_1798022703389.jpg';
+import wpDesertDunes from '../assets/images/wp_desert_dunes_1798022704041.jpg';
+import wpCoastalSunset from '../assets/images/wp_coastal_sunset_1798022704980.jpg';
 
 export type SystemBrand = 'iMac' | 'Samsung' | 'Lenovo';
 export type WindowsVersion =
@@ -156,53 +166,42 @@ export const COMPUTER_WALLPAPERS: {
   id: string;
   name: string;
   style: string;
+  isImage?: boolean;
 }[] = [
-  {
-    id: 'wp_comp_1',
-    name: 'Ocean Horizon',
-    style: 'linear-gradient(135deg, #0ea5e9 0%, #1d4ed8 48%, #0f172a 100%)',
-  },
-  {
-    id: 'wp_comp_2',
-    name: 'Sonoma Sunset',
-    style: 'linear-gradient(135deg, #ff7e5f 0%, #feb47b 40%, #6a3093 100%)',
-  },
-  {
-    id: 'wp_comp_3',
-    name: 'Win Bliss',
-    style: 'linear-gradient(180deg, #38bdf8 0%, #93c5fd 42%, #22c55e 68%, #15803d 100%)',
-  },
-  {
-    id: 'wp_comp_4',
-    name: 'Midnight Aurora',
-    style: 'linear-gradient(135deg, #020617 0%, #0f766e 45%, #38bdf8 78%, #1e1b4b 100%)',
-  },
-  {
-    id: 'wp_comp_5',
-    name: 'Titanium Slate',
-    style: 'linear-gradient(135deg, #18181b 0%, #3f3f46 50%, #71717a 100%)',
-  },
-  {
-    id: 'wp_comp_6',
-    name: 'Desert Canyon',
-    style: 'linear-gradient(160deg, #f59e0b 0%, #b45309 45%, #451a03 100%)',
-  },
-  {
-    id: 'wp_comp_7',
-    name: 'Emerald Studio',
-    style: 'linear-gradient(135deg, #064e3b 0%, #10b981 55%, #a7f3d0 100%)',
-  },
-  {
-    id: 'wp_comp_8',
-    name: 'Lavender Bloom',
-    style: 'linear-gradient(135deg, #312e81 0%, #6366f1 50%, #e879f9 100%)',
-  },
-  {
-    id: 'wp_comp_9',
-    name: 'Nordic Ice',
-    style: 'linear-gradient(135deg, #f0f9ff 0%, #bae6fd 45%, #38bdf8 100%)',
-  },
+  { id: 'wp_comp_london', name: 'London Bridge', style: wpLondonBridge, isImage: true },
+  { id: 'wp_comp_waterfall', name: 'Waterfall', style: wpWaterfall, isImage: true },
+  { id: 'wp_comp_fountain', name: 'Grand Fountain', style: wpFountain, isImage: true },
+  { id: 'wp_comp_outskirts', name: 'Outskirts', style: wpOutskirts, isImage: true },
+  { id: 'wp_comp_traffic', name: 'Night Traffic', style: wpTraffic, isImage: true },
+  { id: 'wp_comp_lake', name: 'Mountain Lake', style: wpMountainLake, isImage: true },
+  { id: 'wp_comp_skyline', name: 'Neon Skyline', style: wpNeonSkyline, isImage: true },
+  { id: 'wp_comp_dunes', name: 'Desert Dunes', style: wpDesertDunes, isImage: true },
+  { id: 'wp_comp_coast', name: 'Coastal Sunset', style: wpCoastalSunset, isImage: true },
 ];
+
+export function getComputerWallpaperStyle(wp: string): React.CSSProperties {
+  const val = wp || COMPUTER_WALLPAPERS[0].style;
+  const isImg =
+    val.startsWith('data:image/') ||
+    val.startsWith('http://') ||
+    val.startsWith('https://') ||
+    val.startsWith('blob:') ||
+    val.startsWith('/') ||
+    /\.(jpe?g|png|webp|gif|svg)(\?.*)?$/i.test(val);
+  if (isImg) {
+    return {
+      backgroundImage: `url("${val}")`,
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+      backgroundRepeat: 'no-repeat',
+    };
+  }
+  return {
+    backgroundImage: val,
+    backgroundSize: 'cover',
+    backgroundPosition: 'center',
+  };
+}
 
 export const ACTIVE_SYSTEM_STORAGE_KEY = 'active_computer_system_v1';
 export const SYSTEM_TASKBAR_APPS_KEY = 'computer_system_taskbar_apps_v1';
@@ -248,6 +247,7 @@ export const ALL_DESKTOP_APPS: DesktopAppMeta[] = [
   { id: 'monipay', name: 'MoniPay', category: 'app', accent: 'from-indigo-500 to-purple-600' },
   { id: 'polynational', name: 'Polynational', shortName: 'PolyBank', category: 'app', accent: 'from-teal-600 to-slate-800' },
   { id: 'btcgo', name: 'BTCgo', category: 'app', accent: 'from-amber-500 to-yellow-600' },
+  { id: 'gobet', name: 'Gobet', category: 'app', accent: 'from-rose-600 to-red-800' },
   { id: 'netflix', name: 'Netflix', category: 'app', accent: 'from-red-600 to-zinc-900' },
   { id: 'x', name: 'X', category: 'app', accent: 'from-zinc-800 to-black' },
   { id: 'facebook', name: 'Facebook', category: 'app', accent: 'from-blue-600 to-blue-700' },
@@ -386,12 +386,21 @@ export function setTaskbarApps(apps: string[]): void {
   window.dispatchEvent(new Event(SYSTEM_UPDATED_EVENT));
 }
 
-export function readSystemWallpaper(): string {
-  return localStorage.getItem(SYSTEM_WALLPAPER_KEY) || COMPUTER_WALLPAPERS[0].style;
+export function readSystemWallpaper(sysId?: string): string {
+  const suffix = activeSysSuffix(sysId);
+  const perSys = localStorage.getItem(`${SYSTEM_WALLPAPER_KEY}_${suffix}`);
+  if (perSys) return perSys;
+  // Deterministic distinct scenic wallpaper fallback per system ID (never mirrors another system)
+  let hash = 0;
+  for (let i = 0; i < suffix.length; i += 1) {
+    hash = (hash * 31 + suffix.charCodeAt(i)) >>> 0;
+  }
+  return COMPUTER_WALLPAPERS[hash % COMPUTER_WALLPAPERS.length].style;
 }
 
-export function setSystemWallpaper(style: string): void {
-  localStorage.setItem(SYSTEM_WALLPAPER_KEY, style);
+export function setSystemWallpaper(style: string, sysId?: string): void {
+  const suffix = activeSysSuffix(sysId);
+  localStorage.setItem(`${SYSTEM_WALLPAPER_KEY}_${suffix}`, style);
   window.dispatchEvent(new Event(SYSTEM_UPDATED_EVENT));
 }
 
@@ -477,7 +486,9 @@ export function saveSystemWindowsState(
 export function useComputerSystemState() {
   const [activeSystem, setActive] = useState<ComputerSystemSpec | null>(readActiveSystemSpec);
   const [taskbarApps, setTaskbar] = useState<string[]>(readTaskbarApps);
-  const [systemWallpaper, setWallpaper] = useState<string>(readSystemWallpaper);
+  const [systemWallpaper, setWallpaper] = useState<string>(() =>
+    readSystemWallpaper(readActiveSystemSpec()?.id)
+  );
   const [faceIdEnabled, setFaceId] = useState<boolean>(() =>
     readSystemFaceIdEnabled(readActiveSystemSpec()?.id)
   );
@@ -489,7 +500,7 @@ export function useComputerSystemState() {
     const sys = readActiveSystemSpec();
     setActive(sys);
     setTaskbar(readTaskbarApps());
-    setWallpaper(readSystemWallpaper());
+    setWallpaper(readSystemWallpaper(sys?.id));
     setFaceId(readSystemFaceIdEnabled(sys?.id));
     setFingerprint(readSystemFingerprintEnabled(sys?.id));
   }, []);

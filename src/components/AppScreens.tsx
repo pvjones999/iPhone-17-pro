@@ -68,6 +68,7 @@ import { CardCosmicApp } from './CardCosmicApp';
 import { LifestyleApp } from './LifestyleApp';
 import { IMessageApp } from './IMessageApp';
 import { BTCgoApp } from './BTCgoApp';
+import { GobetApp } from './GobetApp';
 import { WhatsAppApp } from './WhatsAppApp';
 import { PolancoAdminModal } from './PolancoAdminModal';
 import { PolancoMotorsApp } from './PolancoMotorsApp';
@@ -1609,10 +1610,34 @@ export const AppScreens: React.FC<AppScreensProps> = ({
           }
         }
 
+        const dedupeLegacySystems = (items: any[]): { list: any[]; changed: boolean } => {
+          const seenSystemKeys = new Set<string>();
+          let changed = false;
+          const out: any[] = [];
+          for (const item of items) {
+            if (
+              item &&
+              item.electronicsSubType === 'system' &&
+              item.sourceOrderId &&
+              item.productId
+            ) {
+              const key = `${item.sourceOrderId}::${item.productId}::${item.sourceOrderUnitIndex ?? 0}`;
+              if (seenSystemKeys.has(key)) {
+                changed = true;
+                continue;
+              }
+              seenSystemKeys.add(key);
+            }
+            out.push(item);
+          }
+          return { list: out, changed };
+        };
+
         const { list: reconciled, changed: recChanged } =
           syncDeliveredShopitOrdersToStorage(baseList, ordersToSync);
+        const { list: deduped, changed: dedupeChanged } = dedupeLegacySystems(reconciled);
         const { list: withReg, changed: regChanged } =
-          reconcileDevicesWithGlobalRegistry(reconciled);
+          reconcileDevicesWithGlobalRegistry(deduped);
         const { list: withBase, changed: baseChanged } = ensureBaseDeviceInStorage(
           withReg,
           getActiveICloudAccountId()
@@ -1620,7 +1645,7 @@ export const AppScreens: React.FC<AppScreensProps> = ({
 
         setInventory(withBase);
 
-        if (recChanged || regChanged || baseChanged || (lsList.length === 0 && withBase.length > 0)) {
+        if (recChanged || dedupeChanged || regChanged || baseChanged || (lsList.length === 0 && withBase.length > 0)) {
           try {
             localStorage.setItem('storage_inventory', JSON.stringify(withBase));
           } catch {
@@ -12418,6 +12443,14 @@ export const AppScreens: React.FC<AppScreensProps> = ({
     case 'btcgo':
       return (
         <BTCgoApp
+          systemTime={systemTime}
+          onTriggerNotification={onTriggerNotification}
+          addLog={addLog}
+        />
+      );
+    case 'gobet':
+      return (
+        <GobetApp
           systemTime={systemTime}
           onTriggerNotification={onTriggerNotification}
           addLog={addLog}
